@@ -23,6 +23,44 @@ public class AgentService extends AccessibilityService {
     private String target="";
     private int generation;
     private TextRecognizer ocr;
+    private long lastRead,missionUntil,lastCapture;
+    private boolean reading;
+    private String mission="";
+    private int enemies;
+    private Rect towerLabel;
+    private long towerSeen;
+    private String objective(String text){
+        String t=MatchPolicy.normalize(text);
+        if(t.matches(".*(DESTRU|DERRIB|DEMOL|DESTROY|TAKE DOWN).*") && t.matches(".*(TORRE|TURRET|TOWER|BASE|NEXO|NEXUS).*"))return "ASEDIAR";
+        if(t.matches(".*(DEFIEN|PROTEG|DEFEND|PROTECT).*") && t.matches(".*(BASE|TORRE|TOWER|TURRET).*"))return "DEFENDER";
+        if(t.matches(".*(ELIMIN|DERROTA|KILL|DEFEAT).*") && t.matches(".*(HERO|ENEM).*"))return "COMBATIR";
+        return "";
+    }
+    private void readMission(Bitmap screen){
+        long now=SystemClock.uptimeMillis();
+        if(reading || now-lastRead<1200)return;
+        reading=true;lastRead=now;
+        int session=generation;
+        Bitmap banner=Bitmap.createScaledBitmap(screen,Math.min(960,screen.getWidth()-1),Math.max(1,screen.getHeight()*Math.min(960,screen.getWidth()-1)/screen.getWidth()),true);
+        float scale=(float)screen.getWidth()/banner.getWidth();
+        if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        ocr.process(InputImage.fromBitmap(banner,0)).addOnCompleteListener(task->{
+            banner.recycle();
+            if(session!=generation)return;
+            reading=false;
+            if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks()){
+                String goal=objective(block.getText().replace('\n',' '));
+                if(!goal.isEmpty()){mission=goal;missionUntil=SystemClock.uptimeMillis()+12000;}
+                for(Text.Line line:block.getLines()){
+                    Rect r=line.getBoundingBox();String label=MatchPolicy.normalize(line.getText());
+                    if(r!=null && label.matches("(TORRE( ENEMIGA)?|ENEMY TURRET|TURRET|TOWER)")){
+                        towerLabel=new Rect(Math.round(r.left*scale),Math.round(r.top*scale),Math.round(r.right*scale),Math.round(r.bottom*scale));
+                        towerSeen=SystemClock.uptimeMillis();
+                    }
+                }
+            }
+        });
+    }
     private boolean entered;
     private String lastObservation="";
     private android.widget.TextView badge;
@@ -61,7 +99,7 @@ public class AgentService extends AccessibilityService {
             }
         };
         learner=new OnlinePolicy(memory);strategy=new MatchStrategy(memory);
-        target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        reading=false;towerLabel=null;mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     void stop(String reason){ generation++; learner=null; target="";ui.removeCallbacks(tick);
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
@@ -105,7 +143,21 @@ public class AgentService extends AccessibilityService {
     private void decide(List<MatchPolicy.Control> controls){
         if(!focused()){stop("El cliente perdió el foco.");return;}
         long now=SystemClock.uptimeMillis();
-        OnlinePolicy.State state=OnlinePolicy.State.from(controls,getResources().getDisplayMetrics().widthPixels);
+        int width=getResources().getDisplayMetrics().widthPixels;
+        if(towerLabel!=null && now-towerSeen<1350){
+            for(int i=0;i<controls.size();i++){
+                MatchPolicy.Control c=controls.get(i);
+                if(c.label().equals("ENEMY") && Math.abs(c.x()-towerLabel.centerX())<width*.035
+                    && c.y()>=towerLabel.top && c.y()-towerLabel.bottom<width*.04){
+                    controls.set(i,new MatchPolicy.Control("ENEMY TURRET",c.x(),c.y(),c.barWidth()));break;
+                }
+            }
+        }
+        OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
+        enemies=0;
+        for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
+        if(MatchPolicy.inMatch(state.stage()) && now<missionUntil)controls.add(new MatchPolicy.Control("MISSION/"+mission,0,0));
+        if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))missionUntil=0;
         strategy.boundary(controls,state,now);
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))learner.discovery.reset();
         learner.discovery.observe(controls,state,now);
@@ -129,6 +181,7 @@ public class AgentService extends AccessibilityService {
     @android.annotation.TargetApi(30)
     private void frame(List<MatchPolicy.Control> controls){
         final int session=generation;
+        lastCapture=SystemClock.uptimeMillis();
         takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
                 if(session!=generation)return; decide(controls);
@@ -143,6 +196,7 @@ public class AgentService extends AccessibilityService {
                 }
                 HudVision.add(copy,controls);
                 int stage=MatchPolicy.stage(controls);
+                if(MatchPolicy.inMatch(stage))readMission(copy);
                 if(MatchPolicy.inMatch(stage) || (stage>0 && !learner.hasRecentCombat())){
                     copy.recycle();decide(controls);return;
                 }
@@ -170,14 +224,14 @@ public class AgentService extends AccessibilityService {
         float radius=Math.min(getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels)*.07f;
         if(m.dx()!=0 || m.dy()!=0)path.lineTo(x+m.dx()*radius,y+m.dy()*radius);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,m.duration())).build();
-        report(m.name()+" · "+strategy.label()+" "+learner.discovery.status);
+        report(m.name()+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label());
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation)return;
                 policy.completed(m,SystemClock.uptimeMillis());
                 learner.completed(choice,SystemClock.uptimeMillis());
                 strategy.completed(choice);
-                later(m.name().equals("Regresar a base")?8500:550);
+                later(m.name().equals("Regresar a base")?8500:Math.max(40,520-(SystemClock.uptimeMillis()-lastCapture)));
             }
             @Override public void onCancelled(GestureDescription g){if(session==generation){status="Gesto cancelado.";later(750);}}
         },ui);

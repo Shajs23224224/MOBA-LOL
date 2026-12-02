@@ -85,37 +85,39 @@ final class HudVision {
         }
         return count>=12?new int[]{x,y}:null;
     }
-    private int[] mobileAttackAnchor(Bitmap source){
-        int x=(int)(w*.834),y=(int)(h*.615),count=0;
-        int radius=Math.max(5,h/16);
-        for(int yy=Math.max(0,y-radius);yy<Math.min(h,y+radius);yy+=2)
-            for(int xx=Math.max(0,x-radius);xx<Math.min(w,x+radius);xx+=2){
-                int color=rgb[yy*w+xx],r=(color>>16)&255,g=(color>>8)&255,b=color&255;
-                if(r>190&&g>155&&b>75&&r>b*1.12)count++;
-            }
-        return count>=8?new int[]{x,y}:null;
+    private int[] sword(){
+        // The cyan sword sits below the skill arc. Its asymmetric silhouette is not a ring.
+        int n=0,sx=0,sy=0;
+        for(int y=(int)(h*.75);y<h*.96;y++)for(int x=(int)(w*.78);x<w*.89;x++){
+            int color=rgb[y*w+x],r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+            if(g>145 && b>165 && b>r+55 && g>r+45){n++;sx+=x;sy+=y;}
+        }
+        return n>=w*h*.0009?new int[]{sx/n,sy/n}:null;
     }
     private boolean barPixel(int color,boolean green){
         int r=(color>>16)&255,g=(color>>8)&255,b=color&255;
         return green?g>90 && g>r*1.35 && g>b*1.35:r>110 && r>g*1.6 && r>b*1.4;
     }
-    private int[] bar(boolean green,int ax,int ay) {
-        int[] best=null;double nearest=Double.MAX_VALUE;
+    private List<int[]> bars(boolean green,int ax,int ay) {
+        List<int[]> found=new java.util.ArrayList<>();
         for(int y=h/7;y<3*h/4;y++) {
-            for(int x=w/6;x<5*w/6;){
+            for(int x=w/12;x<11*w/12;){
                 int begin=x;
-                while(x<5*w/6 && barPixel(rgb[y*w+x],green)) x++;
+                while(x<11*w/12 && barPixel(rgb[y*w+x],green)) x++;
                 int len=x-begin;
                 if(len>=8 && len<=w/8) {
                     int cx=(begin+x)/2;
                     if(barPixel(rgb[(y-3)*w+cx],green)||barPixel(rgb[(y+3)*w+cx],green)) continue;
-                    double distance=Math.hypot(cx-ax,y-ay);
-                    if(distance<nearest){nearest=distance;best=new int[]{cx,y,len};}
+                    int[] same=null;
+                    for(int[] b:found)if(Math.abs(b[1]-y)<=4 && Math.abs(b[0]-cx)<=(len+b[2])/2+2){same=b;break;}
+                    if(same==null)found.add(new int[]{cx,y,len});
+                    else if(len>same[2]){same[0]=cx;same[1]=y;same[2]=len;}
                 }
                 if(len==0)x++;
             }
         }
-        return best;
+        found.sort(java.util.Comparator.comparingDouble(b->Math.hypot(b[0]-ax,b[1]-ay)));
+        return found;
     }
     static void add(Bitmap source,List<MatchPolicy.Control> out) {
         if(source.getWidth()<source.getHeight() || source.getWidth()<256) return;
@@ -124,14 +126,16 @@ final class HudVision {
         Bitmap b=Bitmap.createScaledBitmap(source,384,h,true);
         try {
             HudVision v=new HudVision(b);
-            int[] player=v.bar(true,192,h/2);
-            if(player==null)return;
+            List<int[]> allies=v.bars(true,192,h/2);
+            if(allies.isEmpty())return;
+            int[] player=allies.get(0);
             int[] stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
-            int[] attack=v.ring(.77,.96,.42,.79,Math.max(h/8,(int)(h*.16)));
+            int[] attack=v.sword();
+            if(attack==null)attack=v.ring(.77,.96,.59,.94,Math.max(h/8,(int)(h*.16)));
             if(stick==null)stick=v.mobileStickAnchor(source);
-            if(attack==null)attack=v.mobileAttackAnchor(source);
             if(stick==null || attack==null)return;
-            int[] enemy=v.bar(false,player[0],player[1]);
+            List<int[]> enemies=v.bars(false,player[0],player[1]);
+            for(int[] enemy:enemies)out.add(new MatchPolicy.Control("ENEMY",enemy[0]*source.getWidth()/384,enemy[1]*source.getHeight()/h,enemy[2]));
             v.icons(source,attack,out);
             // Direction between friendly and opposing markers on a top-left minimap.
             int green=0,red=0,gx=0,gy=0,rx=0,ry=0;
@@ -146,8 +150,8 @@ final class HudVision {
                 if(Math.hypot(dx,dy)>h*.055)out.add(new MatchPolicy.Control("OBJECTIVE",
                     (player[0]+dx*4)*source.getWidth()/384,(player[1]+dy*4)*source.getHeight()/h));
             }
-            String[] names={"PLAYER","JOYSTICK","ATTACK","ENEMY"};
-            int[][] pts={player,stick,attack,enemy};
+            String[] names={"PLAYER","JOYSTICK","ATTACK"};
+            int[][] pts={player,stick,attack};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)
                 out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
         } finally { if(b!=source)b.recycle(); }

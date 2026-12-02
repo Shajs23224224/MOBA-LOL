@@ -82,9 +82,18 @@ final class MatchStrategy {
         if(!inMatch(s.stage()))return micro;
         if(micro!=null && micro.arm().equals("fixed")){clearOption();return micro;}
         List<Goal> goals=possible(controls,s);
+        Goal requested=null;
+        for(Goal goal:Goal.values())if(get(controls,"MISSION/"+goal)!=null){requested=goal;break;}
+        if(requested!=null){
+            Goal pursue=goals.contains(requested)?requested:
+                (requested==Goal.ASEDIAR && goals.contains(Goal.ROTAR)?Goal.ROTAR:null);
+            if(pursue!=null)goals.retainAll(java.util.Collections.singleton(pursue));
+        }
         StringBuilder markers=new StringBuilder();
         for(Goal g:goals)if(landmark(g,controls)!=null)markers.append('-').append(g.ordinal());
-        mapContext=markers.toString();
+        int enemies=0;
+        for(Control c:controls)if(c.label().equals("ENEMY"))enemies++;
+        mapContext=markers.toString()+(enemies>1?"/grupo":"")+(requested==null?"":"/"+requested);
         if(active!=null && (steps>=5 || now-began>=6500 || !goals.contains(active))){
             if(steps>0){
                 previous=active;
