@@ -17,6 +17,7 @@ public class AgentService extends AccessibilityService {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final MatchPolicy policy=new MatchPolicy();
     private OnlinePolicy learner;
+    private MatchStrategy strategy;
     private int lifetime;
     private final Runnable tick=this::observe;
     private String target="";
@@ -50,7 +51,7 @@ public class AgentService extends AccessibilityService {
         stop("Abriendo cliente autorizado…");
         android.content.SharedPreferences prefs=getSharedPreferences("online_v1_"+pkg,MODE_PRIVATE);
         lifetime=prefs.getInt("total",0);
-        learner=new OnlinePolicy(new OnlinePolicy.Memory(){
+        OnlinePolicy.Memory memory=new OnlinePolicy.Memory(){
             public OnlinePolicy.Estimate read(String key){
                 return new OnlinePolicy.Estimate(prefs.getInt(key+".n",0),prefs.getFloat(key+".q",0));
             }
@@ -58,7 +59,8 @@ public class AgentService extends AccessibilityService {
                 prefs.edit().putInt(key+".n",estimate.visits()).putFloat(key+".q",estimate.value())
                     .putInt("total",++lifetime).apply();
             }
-        });
+        };
+        learner=new OnlinePolicy(memory);strategy=new MatchStrategy(memory);
         target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     void stop(String reason){ generation++; learner=null; target="";ui.removeCallbacks(tick);
@@ -104,10 +106,18 @@ public class AgentService extends AccessibilityService {
         if(!focused()){stop("El cliente perdió el foco.");return;}
         long now=SystemClock.uptimeMillis();
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,getResources().getDisplayMetrics().widthPixels);
+        strategy.boundary(controls,state,now);
+        if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))learner.discovery.reset();
+        learner.discovery.observe(controls,state,now);
         learner.result(controls,state,now);
         learner.observe(state,now);
         MatchPolicy.Move baseline=policy.decide(controls,now);
         OnlinePolicy.Choice choice=learner.choose(baseline,controls,state);
+        choice=strategy.choose(choice,controls,state,now);
+        if(choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")){
+            OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
+            if(trial!=null)choice=trial;
+        }
         if(choice!=null){act(choice);return;}
         report("Esperando control · "+controls.size()+" señales");
         later(750);
@@ -129,7 +139,7 @@ public class AgentService extends AccessibilityService {
                 }
                 HudVision.add(copy,controls);
                 int stage=MatchPolicy.stage(controls);
-                if(MatchPolicy.inMatch(stage) || (stage>=0 && !learner.hasRecentCombat())){
+                if(MatchPolicy.inMatch(stage) || (stage>0 && !learner.hasRecentCombat())){
                     copy.recycle();decide(controls);return;
                 }
                 if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
@@ -156,12 +166,13 @@ public class AgentService extends AccessibilityService {
         float radius=Math.min(getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels)*.07f;
         if(m.dx()!=0 || m.dy()!=0)path.lineTo(x+m.dx()*radius,y+m.dy()*radius);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,m.duration())).build();
-        report(m.name());
+        report(m.name()+" · "+strategy.label()+" "+learner.discovery.status);
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation)return;
                 policy.completed(m,SystemClock.uptimeMillis());
                 learner.completed(choice,SystemClock.uptimeMillis());
+                strategy.completed(choice);
                 later(m.name().equals("Regresar a base")?8500:550);
             }
             @Override public void onCancelled(GestureDescription g){if(session==generation){status="Gesto cancelado.";later(750);}}

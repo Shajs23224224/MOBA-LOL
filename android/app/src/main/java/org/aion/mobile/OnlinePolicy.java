@@ -31,13 +31,16 @@ final class OnlinePolicy {
         String key(){return before.context()+"/"+arm;}
     }
     private final Memory memory;
+    final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
     private final Deque<Recent> recent=new ArrayDeque<>();
     private Choice pending;
     private long completedAt;
     int updates;
-    OnlinePolicy(Memory memory){this.memory=memory;}
+    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);}
     void completed(Choice action,long now){
+        discovery.completed(action,now);
+        if(action.arm.equals("probe") || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
             recent.addLast(new Recent(action.key(),now));
@@ -97,6 +100,7 @@ final class OnlinePolicy {
                 if(skill!=null)add(options,new Move("Usar habilidad "+i,skill,0,0,90),"skill"+i,s);
             }
         }
+        if(inMatch(s.stage) && s.enemy!=null)discovery.options(options,controls,s);
         if(options.isEmpty())return new Choice(initial,"fixed",s);
         long total=0;
         for(Choice c:options)total+=memory.read(c.key()).visits;

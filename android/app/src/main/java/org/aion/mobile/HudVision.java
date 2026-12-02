@@ -35,6 +35,44 @@ final class HudVision {
         }
         return point;
     }
+    // Scan the action cluster for rings smaller than the primary attack button.
+    private void icons(Bitmap source,int[] attack,List<MatchPolicy.Control> out){
+        java.util.ArrayList<int[]> peaks=new java.util.ArrayList<>();
+        int[] cx={10,7,0,-7,-10,-7,0,7},cy={0,7,10,7,0,-7,-10,-7};
+        for(int r=Math.max(5,h/32);r<=h/13;r+=2){
+            for(int y=Math.max(r+2,(int)(h*.43));y<Math.min(h-r-2,h*.95);y+=3)
+                for(int x=(int)(w*.59);x<Math.min(w-r-2,w*.97);x+=3){
+                    if(Math.hypot(x-attack[0],y-attack[1])<h*.13)continue;
+                    int up=0,down=0;
+                    for(int k=0;k<8;k++){
+                        int d=luma(x+cx[k]*(r-1)/10,y+cy[k]*(r-1)/10)
+                            -luma(x+cx[k]*(r+2)/10,y+cy[k]*(r+2)/10);
+                        if(d>20)up+=Math.min(70,d);
+                        if(d< -20)down+=Math.min(70,-d);
+                    }
+                    int score=Math.max(up,down);
+                    if(score>=300)peaks.add(new int[]{x,y,r,score});
+                }
+        }
+        peaks.sort((a,b)->Integer.compare(b[3],a[3]));
+        java.util.ArrayList<int[]> accepted=new java.util.ArrayList<>();
+        for(int[] c:peaks){
+            boolean overlaps=false;
+            for(int[] prev:accepted)if(Math.hypot(prev[0]-c[0],prev[1]-c[1])<prev[2]+c[2])overlaps=true;
+            if(overlaps)continue;
+            int[] samples=new int[4];int sum=0;
+            for(int k=0;k<4;k++){
+                samples[k]=luma(c[0]+cx[2*k]*c[2]/20,c[1]+cy[2*k]*c[2]/20);
+                sum+=samples[k];
+            }
+            int brightness=sum/4,pattern=0;
+            for(int k=0;k<4;k++)if(samples[k]>brightness+6)pattern|=1<<k;
+            String id="ICON/"+Math.round(c[0]/14f)+"/"+Math.round(18f*c[1]/h)+"/"+pattern;
+            out.add(new MatchPolicy.Control(id,c[0]*source.getWidth()/w,c[1]*source.getHeight()/h,brightness));
+            accepted.add(c);
+            if(accepted.size()==5)break;
+        }
+    }
     private boolean barPixel(int color,boolean green){
         int r=(color>>16)&255,g=(color>>8)&255,b=color&255;
         return green?g>90 && g>r*1.35 && g>b*1.35:r>110 && r>g*1.6 && r>b*1.4;
@@ -69,6 +107,7 @@ final class HudVision {
             int[] stick=v.ring(.07,.25,.64,.90), attack=v.ring(.79,.94,.62,.88);
             if(stick==null || attack==null) return;
             int[] enemy=v.bar(false,player[0],player[1]);
+            v.icons(source,attack,out);
             // Direction between friendly and opposing markers on a top-left minimap.
             int green=0,red=0,gx=0,gy=0,rx=0,ry=0;
             for(int y=2;y<h*.23;y++)for(int x=2;x<h*.23;x++){
