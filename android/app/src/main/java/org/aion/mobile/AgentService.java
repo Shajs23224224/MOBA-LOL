@@ -21,13 +21,35 @@ public class AgentService extends AccessibilityService {
     private int generation;
     private TextRecognizer ocr;
     private boolean entered;
+    private String lastObservation="";
+    private android.widget.TextView badge;
+    private void report(String message){
+        status=message;lastObservation=message;
+        if(badge!=null)badge.setText("Detener AION · "+message);
+    }
+    private void showBadge(){
+        if(badge!=null)return;
+        android.widget.TextView view=new android.widget.TextView(this);
+        view.setText("Detener AION"); view.setTextColor(0xffffffff);
+        view.setBackgroundColor(0xd8222932);view.setTextSize(11);view.setPadding(8,4,8,4);
+        view.setOnClickListener(v->stop("Sesión detenida."));
+        android.view.WindowManager.LayoutParams params=new android.view.WindowManager.LayoutParams(
+            -2,-2,android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            android.graphics.PixelFormat.TRANSLUCENT);
+        params.gravity=android.view.Gravity.TOP|android.view.Gravity.CENTER_HORIZONTAL;
+        getSystemService(android.view.WindowManager.class).addView(view,params);
+        badge=view;
+    }
     static boolean running(){ return instance!=null && !instance.target.isEmpty(); }
     @Override protected void onServiceConnected(){ instance=this; status="Accesibilidad lista."; }
     void begin(String pkg){
         stop("Abriendo cliente autorizado…");
-        target=pkg; entered=false; policy.reset(); later(350);
+        target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
-    void stop(String reason){ generation++; target="";ui.removeCallbacks(tick);status=reason; }
+    void stop(String reason){ generation++; target="";ui.removeCallbacks(tick);
+        if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
+        status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
     @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();super.onDestroy();}
     private void later(long ms){ui.removeCallbacks(tick);ui.postDelayed(tick,ms);}
@@ -58,7 +80,7 @@ public class AgentService extends AccessibilityService {
         List<MatchPolicy.Control> controls=new ArrayList<>();
         try{
             if(!matches(root)){ if(entered)stop("El cliente perdió el foco.");else later(600); return; }
-            entered=true;
+            entered=true;showBadge();
             collect(root,controls,0,new int[]{350});
         }finally{if(root!=null)root.recycle();}
         MatchPolicy.Move move=policy.decide(controls,SystemClock.uptimeMillis());
@@ -71,7 +93,7 @@ public class AgentService extends AccessibilityService {
         final int session=generation;
         takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
-                if(session!=generation)return; status="Captura no disponible ("+code+"). Revisando controles accesibles.";later(1200);
+                if(session!=generation)return; report("Captura no disponible ("+code+")");later(1200);
             }
             public void onSuccess(ScreenshotResult result){
                 Bitmap copy;
@@ -95,7 +117,7 @@ public class AgentService extends AccessibilityService {
                         }
                         MatchPolicy.Move move=policy.decide(controls,SystemClock.uptimeMillis());
                         if(move!=null){act(move);return;}
-                        status="Observando: "+controls.size()+" señales; esperando un control reconocido.";
+                        report("Esperando control · "+controls.size()+" señales");
                     }else status="OCR no disponible. Reintentando.";
                     later(750);
                 });
@@ -110,7 +132,7 @@ public class AgentService extends AccessibilityService {
         float radius=Math.min(getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels)*.07f;
         if(m.dx()!=0 || m.dy()!=0)path.lineTo(x+m.dx()*radius,y+m.dy()*radius);
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,m.duration())).build();
-        status="Acción: "+m.name();
+        report(m.name());
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation)return;
