@@ -6,8 +6,10 @@ android {
         applicationId 'org.aion.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 1003
-        versionName '0.10.3'
+        versionCode 1100
+        versionName '0.11.0'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+
+dependencies { implementation "com.google.mlkit:text-recognition:16.0.1" }

@@ -35,10 +35,11 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout layout=new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(24,32,24,32);
         android.widget.ImageView logo=new android.widget.ImageView(this); logo.setImageResource(R.drawable.aion_launcher); logo.setContentDescription("AION"); logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER); int size=(int)(120*getResources().getDisplayMetrics().density+.5f); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size); lp.gravity=android.view.Gravity.CENTER_HORIZONTAL; layout.addView(logo,lp);
-        TextView title=new TextView(this); title.setText("AION | Wild Rift 0.10.3"); title.setTextSize(26); layout.addView(title);
-        TextView target=new TextView(this); target.setText("League of Legends: Wild Rift • objetivo exclusivo Android"); layout.addView(target);
+        TextView title=new TextView(this); title.setText("AION | Control MOBA 0.11.0"); title.setTextSize(26); layout.addView(title);
+        TextView target=new TextView(this); target.setText("Cliente autorizado • sesión local"); layout.addView(target);
+        button(layout,"SESIÓN AUTÓNOMA",v->startActivity(new Intent(this,SessionActivity.class)));
         button(layout,"ABRIR WILD RIFT",v->{if(!busy)openWildRift();});
-        TextView warning=new TextView(this); warning.setText("Acceso directo al juego. AION no controla la partida. Los modulos de investigacion se ejecutan por separado."); layout.addView(warning);
+        TextView warning=new TextView(this); warning.setText("El acceso directo solo abre Wild Rift. La sesión autónoma usa el cliente que selecciones en el teléfono."); layout.addView(warning);
         ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
         TextView detail=new TextView(this); detail.setText("Diagnostico local • sin control de juego\nHeap: "+manager.getMemoryClass()+" MB • CPU: "+Runtime.getRuntime().availableProcessors()+" hilos\n858 estructuras en el nucleo de investigacion; 34.628 parametros en el runtime movil auxiliar."); layout.addView(detail);
         modelButton=button(layout,"Importar pesos .aion",v->pick(1,"application/octet-stream"));

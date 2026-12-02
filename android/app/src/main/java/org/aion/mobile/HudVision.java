@@ -1,0 +1,91 @@
+package org.aion.mobile;
+
+import android.graphics.Bitmap;
+import java.util.List;
+
+/** Conservative geometry fallback for landscape HUDs with a left stick and right attack ring. */
+final class HudVision {
+    private final int[] rgb;
+    private final int w,h;
+    private HudVision(Bitmap b) {
+        w=b.getWidth();h=b.getHeight();rgb=new int[w*h]; b.getPixels(rgb,0,w,0,0,w,h);
+    }
+    private int luma(int x,int y) {
+        int v=rgb[y*w+x];return (3*((v>>16)&255)+6*((v>>8)&255)+(v&255))/10;
+    }
+    private int[] ring(double left,double right,double top,double bottom) {
+        int best=0; int[] point=null;
+        for(int r=Math.max(7,h/19);r<=h/8;r+=2){
+            int[] xi=new int[20],yi=new int[20],xo=new int[20],yo=new int[20];
+            for(int k=0;k<20;k++){
+                double a=k*Math.PI/10;
+                xi[k]=(int)Math.round((r-2)*Math.cos(a)); yi[k]=(int)Math.round((r-2)*Math.sin(a));
+                xo[k]=(int)Math.round((r+1)*Math.cos(a)); yo[k]=(int)Math.round((r+1)*Math.sin(a));
+            }
+            for(int y=Math.max(r+2,(int)(h*top));y<Math.min(h-r-2,h*bottom);y+=3)
+                for(int x=Math.max(r+2,(int)(w*left));x<Math.min(w-r-2,w*right);x+=3){
+                    int score=0,pos=0,neg=0;
+                    for(int k=0;k<20;k++){
+                        int delta=luma(x+xi[k],y+yi[k])-luma(x+xo[k],y+yo[k]);
+                        if(delta>14)pos++; if(delta< -14)neg++;
+                        score+=Math.min(65,Math.abs(delta));
+                    }
+                    if(Math.max(pos,neg)>=14 && score>best){ best=score;point=new int[]{x,y}; }
+                }
+        }
+        return point;
+    }
+    private boolean barPixel(int color,boolean green){
+        int r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+        return green?g>90 && g>r*1.35 && g>b*1.35:r>110 && r>g*1.6 && r>b*1.4;
+    }
+    private int[] bar(boolean green,int ax,int ay) {
+        int[] best=null;double nearest=Double.MAX_VALUE;
+        for(int y=h/7;y<3*h/4;y++) {
+            for(int x=w/6;x<5*w/6;){
+                int begin=x;
+                while(x<5*w/6 && barPixel(rgb[y*w+x],green)) x++;
+                int len=x-begin;
+                if(len>=8 && len<=w/8) {
+                    int cx=(begin+x)/2;
+                    if(barPixel(rgb[(y-3)*w+cx],green)||barPixel(rgb[(y+3)*w+cx],green)) continue;
+                    double distance=Math.hypot(cx-ax,y-ay);
+                    if(distance<nearest){nearest=distance;best=new int[]{cx,y};}
+                }
+                if(len==0)x++;
+            }
+        }
+        return best;
+    }
+    static void add(Bitmap source,List<MatchPolicy.Control> out) {
+        if(source.getWidth()<source.getHeight() || source.getWidth()<256) return;
+        int h=Math.round(384f*source.getHeight()/source.getWidth());
+        if(h<96)return;
+        Bitmap b=Bitmap.createScaledBitmap(source,384,h,true);
+        try {
+            HudVision v=new HudVision(b);
+            int[] player=v.bar(true,192,h/2);
+            if(player==null)return;
+            int[] stick=v.ring(.07,.25,.64,.90), attack=v.ring(.79,.94,.62,.88);
+            if(stick==null || attack==null) return;
+            int[] enemy=v.bar(false,player[0],player[1]);
+            // Direction between friendly and opposing markers on a top-left minimap.
+            int green=0,red=0,gx=0,gy=0,rx=0,ry=0;
+            for(int y=2;y<h*.23;y++)for(int x=2;x<h*.23;x++){
+                int color=v.rgb[y*v.w+x];
+                int blue=color&255, g=(color>>8)&255, r=(color>>16)&255;
+                if(blue>130 && blue>r*1.6 && g>r*1.3){green++;gx+=x;gy+=y;}
+                else if(v.barPixel(color,false)){red++;rx+=x;ry+=y;}
+            }
+            if(green>=4 && red>=4){
+                int dx=rx/red-gx/green,dy=ry/red-gy/green;
+                if(Math.hypot(dx,dy)>h*.055)out.add(new MatchPolicy.Control("OBJECTIVE",
+                    (player[0]+dx*4)*source.getWidth()/384,(player[1]+dy*4)*source.getHeight()/h));
+            }
+            String[] names={"PLAYER","JOYSTICK","ATTACK","ENEMY"};
+            int[][] pts={player,stick,attack,enemy};
+            for(int i=0;i<pts.length;i++)if(pts[i]!=null)
+                out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h));
+        } finally { if(b!=source)b.recycle(); }
+    }
+}

@@ -1,0 +1,62 @@
+package org.aion.mobile;
+
+import java.text.Normalizer;
+import java.util.*;
+
+final class MatchPolicy {
+    record Control(String label, int x, int y) {}
+    record Move(String name, Control control, float dx, float dy, int duration) {}
+    private static final String[][] MENU = {
+        {"VOLVER A JUGAR","JUGAR DE NUEVO","PLAY AGAIN","CONTINUAR","CONTINUE"},
+        {"ACEPTAR PARTIDA","ACCEPT MATCH","MATCH FOUND ACCEPT","ACEPTAR","ACCEPT"},
+        {"FIJAR CAMPEON","CONFIRMAR CAMPEON","LOCK IN"},
+        {"CAMPEON RECOMENDADO","RECOMMENDED CHAMPION","GAREN"},
+        {"BUSCAR PARTIDA","FIND MATCH","INICIAR PARTIDA","START MATCH"},
+        {"PVP","NORMAL PVP","NORMAL"},
+        {"JUGAR","PLAY"}
+    };
+    private int turn;
+    private String last = "";
+    private long lastAt;
+    void reset() { turn=0; last=""; lastAt=0; }
+    static String normalize(String raw) {
+        return Normalizer.normalize(raw, Normalizer.Form.NFD).replaceAll("\\p{M}","")
+            .toUpperCase(Locale.ROOT).replace('_',' ').replaceAll("\\s+"," ").trim();
+    }
+    private Control get(List<Control> controls,String... labels) {
+        for(String label: labels) for(Control c:controls) if(label.equals(c.label)) return c;
+        return null;
+    }
+    Move decide(List<Control> controls,long now) {
+        Control atk=get(controls,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
+        Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
+        if(atk==null && stick==null) {
+            for(String[] group:MENU) {
+                Control c=get(controls,group);
+                if(c!=null) {
+                    if(c.label.equals(last) && now-lastAt<3500) return null;
+                    return new Move(c.label,c,0,0,70);
+                }
+            }
+            return null;
+        }
+        Control buy=get(controls,"COMPRAR RECOMENDADO","BUY RECOMMENDED");
+        if(buy!=null && turn%8==0) return new Move("Compra recomendada",buy,0,0,70);
+        Control low=get(controls,"VIDA BAJA","LOW HEALTH");
+        Control recall=get(controls,"RETIRADA","RECALL","REGRESAR A BASE");
+        if(low!=null && recall!=null) return new Move("Regresar a base",recall,0,0,80);
+        Control enemy=get(controls,"ENEMY","ENEMIGO");
+        Control player=get(controls,"PLAYER","JUGADOR");
+        Control objective=get(controls,"OBJETIVO","OBJECTIVE");
+        Control goal=enemy!=null?enemy:objective;
+        if(stick!=null && player!=null && goal!=null && (enemy==null || atk==null || turn%3==0)) {
+            float dx=goal.x-player.x,dy=goal.y-player.y;
+            float distance=(float)Math.hypot(dx,dy);
+            if(distance>20) return new Move("Acercarse al objetivo",stick,dx/distance,dy/distance,320);
+        }
+        Control skill=get(controls,"HABILIDAD "+(turn%3+1),"SKILL "+(turn%3+1));
+        if(enemy!=null && skill!=null && turn%2==1) return new Move("Usar habilidad",skill,0,0,90);
+        return atk==null?null:new Move("Ataque básico",atk,0,0,80);
+    }
+    void completed(Move m,long now) { turn++; last=m.control.label; lastAt=now; }
+}

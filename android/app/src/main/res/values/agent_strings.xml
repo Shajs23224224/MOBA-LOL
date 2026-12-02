@@ -1,0 +1,3 @@
+<resources>
+    <string name="agent_description">AION observa los controles del cliente elegido y ejecuta gestos durante la sesión. Vuelve a AION para detenerla.</string>
+</resources>
