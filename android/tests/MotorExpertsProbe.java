@@ -21,7 +21,12 @@ final class MotorExpertsProbe {
         restored.restore(new byte[]{1});check(restored.predict(c)==after);
         var controls=List.of(new Control("PLAYER",400,200,30),new Control("ENEMY",760,200,30),new Control("ATTACK",850,400),new Control("JOYSTICK",100,400));
         var far=OnlinePolicy.State.from(controls,1000);var learner=new OnlinePolicy(new OnlinePolicyProbe.Memory());
-        check(learner.choose(new MatchPolicy().decide(controls,0),controls,far).arm().startsWith("move"));
+        var move=learner.choose(new MatchPolicy().decide(controls,0),controls,far);
+        check(move.arm().startsWith("move"));
+        learner.completed(move,1000);
+        var closer=List.of(new Control("PLAYER",420,200,30),new Control("ENEMY",740,200,30),new Control("ATTACK",850,400),new Control("JOYSTICK",100,400));
+        learner.observe(OnlinePolicy.State.from(closer,1000),1050);
+        check(learner.neuralUpdates==1);
         System.out.printf("motor duration=%dms, experts=%d params=%d score %.4f -> %.4f%n",first.durationMs(),TacticalExperts.COUNT,TacticalExperts.PARAMETERS,initial,after);
     }
 }

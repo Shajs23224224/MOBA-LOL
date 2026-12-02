@@ -129,7 +129,7 @@ final class OnlinePolicy {
         State before=action.before;
         long age=now-completedAt;
         if(age>5500 || before.screenWidth!=after.screenWidth || action.arm.equals("fixed")){pending=null;return;}
-        if(age<240 || after.stage<0)return;
+        if(age<0 || age+action.move.duration()<240 || after.stage<0)return;
         double reward;
         if(!inMatch(before.stage)){
             if(before.stage==after.stage && age<3200)return;
