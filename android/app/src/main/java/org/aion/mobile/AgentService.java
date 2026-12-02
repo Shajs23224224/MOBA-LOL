@@ -119,7 +119,11 @@ public class AgentService extends AccessibilityService {
             if(trial!=null)choice=trial;
         }
         if(choice!=null){act(choice);return;}
-        report("Esperando control · "+controls.size()+" señales");
+        String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
+        detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
+        detected+=" · ataque "+(MatchPolicy.get(controls,"ATTACK")==null?"no":"sí");
+        detected+=" · héroe enemigo "+(state.enemy()==null?"no":"sí");
+        report(detected+" · "+controls.size()+" señales");
         later(750);
     }
     @android.annotation.TargetApi(30)

@@ -13,9 +13,9 @@ final class HudVision {
     private int luma(int x,int y) {
         int v=rgb[y*w+x];return (3*((v>>16)&255)+6*((v>>8)&255)+(v&255))/10;
     }
-    private int[] ring(double left,double right,double top,double bottom) {
+    private int[] ring(double left,double right,double top,double bottom,int maxRadius) {
         int best=0; int[] point=null;
-        for(int r=Math.max(7,h/19);r<=h/8;r+=2){
+        for(int r=Math.max(5,h/24);r<=maxRadius;r+=2){
             int[] xi=new int[20],yi=new int[20],xo=new int[20],yo=new int[20];
             for(int k=0;k<20;k++){
                 double a=k*Math.PI/10;
@@ -39,7 +39,7 @@ final class HudVision {
     private void icons(Bitmap source,int[] attack,List<MatchPolicy.Control> out){
         java.util.ArrayList<int[]> peaks=new java.util.ArrayList<>();
         int[] cx={10,7,0,-7,-10,-7,0,7},cy={0,7,10,7,0,-7,-10,-7};
-        for(int r=Math.max(5,h/32);r<=h/13;r+=2){
+        for(int r=Math.max(9,h/17);r<=h/13;r+=2){
             for(int y=Math.max(r+2,(int)(h*.43));y<Math.min(h-r-2,h*.95);y+=3)
                 for(int x=(int)(w*.59);x<Math.min(w-r-2,w*.97);x+=3){
                     if(Math.hypot(x-attack[0],y-attack[1])<h*.13)continue;
@@ -51,7 +51,9 @@ final class HudVision {
                         if(d< -20)down+=Math.min(70,-d);
                     }
                     int score=Math.max(up,down);
-                    if(score>=300)peaks.add(new int[]{x,y,r,score});
+                    int color=rgb[y*w+x],red=(color>>16)&255,green=(color>>8)&255,blue=color&255;
+                    boolean yellowUpgrade=red>170&&green>125&&blue<100&&red>green*1.08;
+                    if(score>=300&&!yellowUpgrade)peaks.add(new int[]{x,y,r,score});
                 }
         }
         peaks.sort((a,b)->Integer.compare(b[3],a[3]));
@@ -72,6 +74,26 @@ final class HudVision {
             accepted.add(c);
             if(accepted.size()==5)break;
         }
+    }
+    private int[] mobileStickAnchor(Bitmap source){
+        int x=(int)(w*.196),y=(int)(h*.782),count=0;
+        int left=Math.max(0,x-h/14),right=Math.min(w,x+h/14);
+        int top=Math.max(0,y-h/14),bottom=Math.min(h,y+h/14);
+        for(int yy=top;yy<bottom;yy+=2)for(int xx=left;xx<right;xx+=2){
+            int color=rgb[yy*w+xx],r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+            if(g>r*1.35&&b>r*1.35&&Math.abs(g-b)<100)count++;
+        }
+        return count>=12?new int[]{x,y}:null;
+    }
+    private int[] mobileAttackAnchor(Bitmap source){
+        int x=(int)(w*.834),y=(int)(h*.615),count=0;
+        int radius=Math.max(5,h/16);
+        for(int yy=Math.max(0,y-radius);yy<Math.min(h,y+radius);yy+=2)
+            for(int xx=Math.max(0,x-radius);xx<Math.min(w,x+radius);xx+=2){
+                int color=rgb[yy*w+xx],r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+                if(r>190&&g>155&&b>75&&r>b*1.12)count++;
+            }
+        return count>=8?new int[]{x,y}:null;
     }
     private boolean barPixel(int color,boolean green){
         int r=(color>>16)&255,g=(color>>8)&255,b=color&255;
@@ -104,8 +126,11 @@ final class HudVision {
             HudVision v=new HudVision(b);
             int[] player=v.bar(true,192,h/2);
             if(player==null)return;
-            int[] stick=v.ring(.07,.25,.64,.90), attack=v.ring(.79,.94,.62,.88);
-            if(stick==null || attack==null) return;
+            int[] stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
+            int[] attack=v.ring(.77,.96,.42,.79,Math.max(h/8,(int)(h*.16)));
+            if(stick==null)stick=v.mobileStickAnchor(source);
+            if(attack==null)attack=v.mobileAttackAnchor(source);
+            if(stick==null || attack==null)return;
             int[] enemy=v.bar(false,player[0],player[1]);
             v.icons(source,attack,out);
             // Direction between friendly and opposing markers on a top-left minimap.
