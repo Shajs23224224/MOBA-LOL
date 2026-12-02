@@ -7,11 +7,11 @@ final class MatchStrategy {
     enum Goal { COMBATIR, ROTAR, REPLEGARSE, FARMEAR, DEFENDER, ASEDIAR, DRAGON, BARON }
     private Control landmark(Goal g,List<Control> signals){
         switch(g){
-            case FARMEAR:return get(signals,"ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO","ENEMY CANNON MINION");
-            case DEFENDER:return get(signals,"ALLY TOWER UNDER ATTACK","TORRE ALIADA BAJO ATAQUE","DEFEND TURRET");
-            case ASEDIAR:return get(signals,"ENEMY TURRET","ENEMY TOWER","TORRE ENEMIGA","ENEMY NEXUS","NEXO ENEMIGO");
-            case DRAGON:return get(signals,"DRAGON","DRAKE","DRAGON ANCIANO","ELDER DRAGON");
-            case BARON:return get(signals,"BARON NASHOR","BARON","HERALDO","RIFT HERALD");
+            case FARMEAR:return get(signals,"ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO","ENEMY CANNON MINION","CREEP","MINION");
+            case DEFENDER:return get(signals,"ALLY TOWER UNDER ATTACK","TORRE ALIADA BAJO ATAQUE","DEFEND TURRET","DEFEND BASE","BASE UNDER ATTACK");
+            case ASEDIAR:return get(signals,"ENEMY TURRET","ENEMY TOWER","TORRE ENEMIGA","ENEMY NEXUS","NEXO ENEMIGO","TURRET","TOWER","TORRE","TURRET PLATE");
+            case DRAGON:return get(signals,"DRAGON","DRAKE","DRAGON ANCIANO","ELDER DRAGON","TURTLE","TORTUGA");
+            case BARON:return get(signals,"BARON NASHOR","BARON","HERALDO","RIFT HERALD","LORD");
             default:return null;
         }
     }

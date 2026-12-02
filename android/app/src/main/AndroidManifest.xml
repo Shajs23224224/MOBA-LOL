@@ -2,7 +2,7 @@
     <uses-permission xmlns:tools="http://schemas.android.com/tools" android:name="android.permission.INTERNET" tools:node="remove"/>
     <queries>
         <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
-        <package android:name="com.riotgames.league.wildrift"/>
+        <package android:name="com.mobile.legends"/>
     </queries>
     <application android:label="AION" android:icon="@drawable/aion_launcher" android:roundIcon="@drawable/aion_launcher" android:theme="@android:style/Theme.Material.NoActionBar" android:allowBackup="false" android:usesCleartextTraffic="false">
         <service android:name=".AgentService" android:label="AION · Control del cliente"

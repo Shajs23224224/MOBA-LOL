@@ -67,7 +67,7 @@ public class SessionActivity extends Activity {
         apps.sort(new ResolveInfo.DisplayNameComparator(getPackageManager()));
         String[] labels = new String[apps.size()];
         for (int i=0;i<labels.length;i++) labels[i]=apps.get(i).loadLabel(getPackageManager())+"\n"+apps.get(i).activityInfo.packageName;
-        new AlertDialog.Builder(this).setTitle("Cliente MOBA autorizado").setItems(labels, (dlg,i) ->
+        new AlertDialog.Builder(this).setTitle("Cliente autorizado · Mobile Legends: Bang Bang").setItems(labels, (dlg,i) ->
             getPreferences(MODE_PRIVATE).edit().putString("client",apps.get(i).activityInfo.packageName).apply()).show();
     }
     @Override protected void onResume() { super.onResume(); handler.post(refresh); }

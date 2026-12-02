@@ -9,13 +9,13 @@ final class MatchPolicy {
     }
     record Move(String name, Control control, float dx, float dy, int duration) {}
     private static final String[][] MENU = {
-        {"VOLVER A JUGAR","JUGAR DE NUEVO","PLAY AGAIN","CONTINUAR","CONTINUE"},
+        {"VOLVER A JUGAR","JUGAR DE NUEVO","PLAY AGAIN","CONTINUAR","CONTINUE","OK"},
         {"ACEPTAR PARTIDA","ACCEPT MATCH","MATCH FOUND ACCEPT","ACEPTAR","ACCEPT"},
-        {"FIJAR CAMPEON","CONFIRMAR CAMPEON","LOCK IN"},
-        {"CAMPEON RECOMENDADO","RECOMMENDED CHAMPION","GAREN"},
-        {"BUSCAR PARTIDA","FIND MATCH","INICIAR PARTIDA","START MATCH"},
-        {"PVP","NORMAL PVP","NORMAL"},
-        {"JUGAR","PLAY"}
+        {"FIJAR CAMPEON","CONFIRMAR CAMPEON","LOCK IN","CONFIRM"},
+        {"CAMPEON RECOMENDADO","RECOMMENDED CHAMPION","HERO RECOMMENDED"},
+        {"BUSCAR PARTIDA","FIND MATCH","INICIAR PARTIDA","START MATCH","START GAME","MATCH UP"},
+        {"RANKED","CLASIFICATORIA","RANKED MATCH","CLASSIC","CLASICO","CLÁSICO"},
+        {"JUGAR","PLAY","BATTLE","5V5"}
     };
     private int turn;
     private String last = "";
@@ -48,21 +48,21 @@ final class MatchPolicy {
             }
             return null;
         }
-        Control buy=get(controls,"COMPRAR RECOMENDADO","BUY RECOMMENDED");
+        Control buy=get(controls,"COMPRAR RECOMENDADO","BUY RECOMMENDED","COMPRAR EQUIPO","BUY EQUIPMENT");
         if(buy!=null && turn%8==0) return new Move("Compra recomendada",buy,0,0,70);
-        Control low=get(controls,"VIDA BAJA","LOW HEALTH");
-        Control recall=get(controls,"RETIRADA","RECALL","REGRESAR A BASE");
+        Control low=get(controls,"VIDA BAJA","LOW HEALTH","LOW HP","HP CRITICO","HP CRÍTICO");
+        Control recall=get(controls,"RETIRADA","RECALL","REGRESAR A BASE","BASE","REGENERAR");
         if(low!=null && recall!=null) return new Move("Regresar a base",recall,0,0,80);
-        Control enemy=get(controls,"ENEMY","ENEMIGO");
+        Control enemy=get(controls,"ENEMY","ENEMIGO","HEROE ENEMIGO","HÉROE ENEMIGO","ENEMY HERO");
         Control player=get(controls,"PLAYER","JUGADOR");
-        Control objective=get(controls,"OBJETIVO","OBJECTIVE");
+        Control objective=get(controls,"OBJETIVO","OBJECTIVE","TORTUGA","TURTLE","LORD","TURRET","TORRE");
         Control goal=enemy!=null?enemy:objective;
         if(stick!=null && player!=null && goal!=null && (enemy==null || atk==null || turn%3==0)) {
             float dx=goal.x-player.x,dy=goal.y-player.y;
             float distance=(float)Math.hypot(dx,dy);
             if(distance>20) return new Move("Acercarse al objetivo",stick,dx/distance,dy/distance,320);
         }
-        Control skill=get(controls,"HABILIDAD "+(turn%3+1),"SKILL "+(turn%3+1));
+        Control skill=get(controls,"HABILIDAD "+(turn%3+1),"SKILL "+(turn%3+1),"ULTIMATE","ULTRA");
         if(enemy!=null && skill!=null && turn%2==1) return new Move("Usar habilidad",skill,0,0,90);
         return atk==null?null:new Move("Ataque básico",atk,0,0,80);
     }

@@ -35,13 +35,13 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout layout=new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(24,32,24,32);
         android.widget.ImageView logo=new android.widget.ImageView(this); logo.setImageResource(R.drawable.aion_launcher); logo.setContentDescription("AION"); logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER); int size=(int)(120*getResources().getDisplayMetrics().density+.5f); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size); lp.gravity=android.view.Gravity.CENTER_HORIZONTAL; layout.addView(logo,lp);
-        TextView title=new TextView(this); title.setText("AION | Control MOBA 0.13.0"); title.setTextSize(26); layout.addView(title);
+        TextView title=new TextView(this); title.setText("AION | Mobile Legends 0.14.0"); title.setTextSize(26); layout.addView(title);
         TextView target=new TextView(this); target.setText("Cliente autorizado • sesión local"); layout.addView(target);
         button(layout,"SESIÓN AUTÓNOMA",v->startActivity(new Intent(this,SessionActivity.class)));
-        button(layout,"ABRIR WILD RIFT",v->{if(!busy)openWildRift();});
-        TextView warning=new TextView(this); warning.setText("El acceso directo solo abre Wild Rift. La sesión autónoma usa el cliente que selecciones en el teléfono."); layout.addView(warning);
+        button(layout,"ABRIR MOBILE LEGENDS",v->{if(!busy)openMobileLegends();});
+        TextView warning=new TextView(this); warning.setText("En Sesión autónoma, elige Mobile Legends: Bang Bang para iniciar el control y el aprendizaje local."); layout.addView(warning);
         ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
-        TextView detail=new TextView(this); detail.setText("Diagnostico local • sin control de juego\nHeap: "+manager.getMemoryClass()+" MB • CPU: "+Runtime.getRuntime().availableProcessors()+" hilos\n858 estructuras en el nucleo de investigacion; 34.628 parametros en el runtime movil auxiliar."); layout.addView(detail);
+        TextView detail=new TextView(this); detail.setText("Visión y decisiones locales para Mobile Legends: Bang Bang\nHeap: "+manager.getMemoryClass()+" MB • CPU: "+Runtime.getRuntime().availableProcessors()+" hilos\n858 estructuras en el nucleo de investigacion; 34.628 parametros en el runtime movil auxiliar."); layout.addView(detail);
         modelButton=button(layout,"Importar pesos .aion",v->pick(1,"application/octet-stream"));
         vectorButton=button(layout,"Importar vector JSON (256)",v->pick(2,"application/json"));
         imageButton=button(layout,"Examinar imagen local",v->pick(3,"image/*"));
@@ -52,14 +52,14 @@ public class MainActivity extends Activity {
         status.setText("Importa un modelo .aion exportado por AION. El vector sintetico es solo para diagnostico. No hay pesos entrenados incluidos.\nUltimo resultado: "+getPreferences(MODE_PRIVATE).getString("last","ninguno"));
         scroll.addView(layout); setContentView(scroll); updateButtons();
     }
-    private void openWildRift() {
-        Intent launch=getPackageManager().getLaunchIntentForPackage("com.riotgames.league.wildrift");
+    private void openMobileLegends() {
+        Intent launch=getPackageManager().getLaunchIntentForPackage("com.mobile.legends");
         if(launch==null) {
-            status.setText("Wild Rift no esta instalado o no se encuentra su actividad de inicio. Instala o actualiza el cliente oficial.");
+            status.setText("Mobile Legends: Bang Bang no está instalado. Instala el cliente autorizado y vuelve a intentarlo.");
             return;
         }
         try { startActivity(launch); }
-        catch(android.content.ActivityNotFoundException | SecurityException e) { status.setText("No se pudo abrir Wild Rift: "+e.getMessage()); }
+        catch(android.content.ActivityNotFoundException | SecurityException e) { status.setText("No se pudo abrir Mobile Legends: "+e.getMessage()); }
     }
     private Button button(LinearLayout layout,String label,View.OnClickListener listener) {
         Button b=new Button(this); b.setText(label); b.setOnClickListener(listener); layout.addView(b); return b;
