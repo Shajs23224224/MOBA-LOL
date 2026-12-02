@@ -31,6 +31,10 @@ final class OnlinePolicy {
         String key(){return before.context()+"/"+arm;}
     }
     private final Memory memory;
+    final Policy tactical=Policy.newCombatPolicy();
+    int neuralUpdates;
+    final CombatNetwork combat=new CombatNetwork();
+    Runnable checkpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
     private final Deque<Recent> recent=new ArrayDeque<>();
@@ -108,6 +112,7 @@ final class OnlinePolicy {
         for(Choice c:options){
             Estimate e=memory.read(c.key());
             double score=e.value+.43*Math.sqrt(Math.log(total+2)/(1.+e.visits));
+            if(CombatNetwork.supports(c))score+=.45*combat.predict(c)+.35*tactical.preference(c);
             if(c.move.control().equals(initial.control()))score+=.035;
             if(score>highest){best=c;highest=score;}
         }
@@ -143,6 +148,7 @@ final class OnlinePolicy {
         }
         Estimate old=memory.read(action.key());
         float rate=Math.max(.16f,1f/(1+old.visits));
+        if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);neuralUpdates++;checkpoint.run();}
         update(action.key(),reward,rate);
         pending=null;
     }

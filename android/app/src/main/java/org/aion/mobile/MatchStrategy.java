@@ -23,7 +23,8 @@ final class MatchStrategy {
     private String key;
     private OnlinePolicy.State start;
     private long matchStart=-1,began;
-    private int steps;
+    private int steps,lastHealth=-1;
+    private long pressureUntil;
     private boolean credited;
     MatchStrategy(OnlinePolicy.Memory memory){this.memory=memory;}
     String label(){return active==null?"":active.toString().toLowerCase(Locale.ROOT);}
@@ -33,7 +34,7 @@ final class MatchStrategy {
             (float)(old.value()+rate*(target-old.value()))));
     }
     private void clearOption(){active=null;steps=0;credited=false;}
-    private void endMatch(){clearOption();previous=null;matchVisits.clear();matchStart=-1;}
+    private void endMatch(){lastHealth=-1;pressureUntil=0;clearOption();previous=null;matchVisits.clear();matchStart=-1;}
     void boundary(List<Control> controls,OnlinePolicy.State s,long now){
         if(inMatch(s.stage())){if(matchStart<0)matchStart=now;return;}
         boolean won=get(controls,"VICTORY","VICTORIA")!=null,lost=get(controls,"DEFEAT","DERROTA")!=null;
@@ -84,6 +85,12 @@ final class MatchStrategy {
         List<Goal> goals=possible(controls,s);
         Goal requested=null;
         for(Goal goal:Goal.values())if(get(controls,"MISSION/"+goal)!=null){requested=goal;break;}
+        int hp=s.player()==null?-1:s.player().barWidth();
+        int hostiles=0;
+        for(Control c:controls)if(c.label().equals("ENEMY"))hostiles++;
+        if(hostiles>=2 && hp>0 && lastHealth>=hp+4)pressureUntil=now+1400;
+        lastHealth=hp;
+        if(now<pressureUntil && goals.contains(Goal.REPLEGARSE))requested=Goal.REPLEGARSE;
         if(requested!=null){
             Goal pursue=goals.contains(requested)?requested:
                 (requested==Goal.ASEDIAR && goals.contains(Goal.ROTAR)?Goal.ROTAR:null);
