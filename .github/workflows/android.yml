@@ -40,8 +40,9 @@ jobs:
           java -cp "$RUNNER_TEMP/cognition" CognitionProbe "$RUNNER_TEMP/cognition/state.bin"
       - name: Check autonomous match decisions
         run: |
-          javac --release 17 -d "$RUNNER_TEMP/lab" android/app/src/main/java/org/aion/mobile/MatchPolicy.java android/tests/MatchPolicyProbe.java
+          javac --release 17 -d "$RUNNER_TEMP/lab" android/app/src/main/java/org/aion/mobile/{MatchPolicy,OnlinePolicy}.java android/tests/{MatchPolicyProbe,OnlinePolicyProbe}.java
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.MatchPolicyProbe
+          java -cp "$RUNNER_TEMP/lab" org.aion.mobile.OnlinePolicyProbe
       - name: Android compile and lint
         run: gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
       - name: APK digest

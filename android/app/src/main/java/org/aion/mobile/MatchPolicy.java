@@ -4,7 +4,9 @@ import java.text.Normalizer;
 import java.util.*;
 
 final class MatchPolicy {
-    record Control(String label, int x, int y) {}
+    record Control(String label, int x, int y, int barWidth) {
+        Control(String label,int x,int y){this(label,x,y,-1);}
+    }
     record Move(String name, Control control, float dx, float dy, int duration) {}
     private static final String[][] MENU = {
         {"VOLVER A JUGAR","JUGAR DE NUEVO","PLAY AGAIN","CONTINUAR","CONTINUE"},
@@ -23,10 +25,16 @@ final class MatchPolicy {
         return Normalizer.normalize(raw, Normalizer.Form.NFD).replaceAll("\\p{M}","")
             .toUpperCase(Locale.ROOT).replace('_',' ').replaceAll("\\s+"," ").trim();
     }
-    private Control get(List<Control> controls,String... labels) {
+    static Control get(List<Control> controls,String... labels) {
         for(String label: labels) for(Control c:controls) if(label.equals(c.label)) return c;
         return null;
     }
+    static int stage(List<Control> controls) {
+        if(get(controls,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK","JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")!=null)return MENU.length;
+        for(int i=0;i<MENU.length;i++)if(get(controls,MENU[i])!=null)return i;
+        return -1;
+    }
+    static boolean inMatch(int stage){return stage==MENU.length;}
     Move decide(List<Control> controls,long now) {
         Control atk=get(controls,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
         Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");

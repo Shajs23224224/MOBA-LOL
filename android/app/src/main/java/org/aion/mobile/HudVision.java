@@ -50,7 +50,7 @@ final class HudVision {
                     int cx=(begin+x)/2;
                     if(barPixel(rgb[(y-3)*w+cx],green)||barPixel(rgb[(y+3)*w+cx],green)) continue;
                     double distance=Math.hypot(cx-ax,y-ay);
-                    if(distance<nearest){nearest=distance;best=new int[]{cx,y};}
+                    if(distance<nearest){nearest=distance;best=new int[]{cx,y,len};}
                 }
                 if(len==0)x++;
             }
@@ -85,7 +85,7 @@ final class HudVision {
             String[] names={"PLAYER","JOYSTICK","ATTACK","ENEMY"};
             int[][] pts={player,stick,attack,enemy};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)
-                out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h));
+                out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
         } finally { if(b!=source)b.recycle(); }
     }
 }

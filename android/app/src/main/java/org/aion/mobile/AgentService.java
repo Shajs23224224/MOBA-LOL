@@ -16,6 +16,8 @@ public class AgentService extends AccessibilityService {
     static String status="Servicio en espera.";
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final MatchPolicy policy=new MatchPolicy();
+    private OnlinePolicy learner;
+    private int lifetime;
     private final Runnable tick=this::observe;
     private String target="";
     private int generation;
@@ -24,6 +26,7 @@ public class AgentService extends AccessibilityService {
     private String lastObservation="";
     private android.widget.TextView badge;
     private void report(String message){
+        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+")";
         status=message;lastObservation=message;
         if(badge!=null)badge.setText("Detener AION · "+message);
     }
@@ -45,9 +48,20 @@ public class AgentService extends AccessibilityService {
     @Override protected void onServiceConnected(){ instance=this; status="Accesibilidad lista."; }
     void begin(String pkg){
         stop("Abriendo cliente autorizado…");
+        android.content.SharedPreferences prefs=getSharedPreferences("online_v1_"+pkg,MODE_PRIVATE);
+        lifetime=prefs.getInt("total",0);
+        learner=new OnlinePolicy(new OnlinePolicy.Memory(){
+            public OnlinePolicy.Estimate read(String key){
+                return new OnlinePolicy.Estimate(prefs.getInt(key+".n",0),prefs.getFloat(key+".q",0));
+            }
+            public void update(String key,OnlinePolicy.Estimate estimate){
+                prefs.edit().putInt(key+".n",estimate.visits()).putFloat(key+".q",estimate.value())
+                    .putInt("total",++lifetime).apply();
+            }
+        });
         target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
-    void stop(String reason){ generation++; target="";ui.removeCallbacks(tick);
+    void stop(String reason){ generation++; learner=null; target="";ui.removeCallbacks(tick);
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
@@ -83,29 +97,41 @@ public class AgentService extends AccessibilityService {
             entered=true;showBadge();
             collect(root,controls,0,new int[]{350});
         }finally{if(root!=null)root.recycle();}
-        MatchPolicy.Move move=policy.decide(controls,SystemClock.uptimeMillis());
-        if(move!=null){act(move);return;}
         if(Build.VERSION.SDK_INT>=30)frame(controls);
-        else {status="Esperando controles accesibles. La visión requiere Android 11 o superior.";later(900);}
+        else decide(controls);
+    }
+    private void decide(List<MatchPolicy.Control> controls){
+        if(!focused()){stop("El cliente perdió el foco.");return;}
+        long now=SystemClock.uptimeMillis();
+        OnlinePolicy.State state=OnlinePolicy.State.from(controls,getResources().getDisplayMetrics().widthPixels);
+        learner.result(controls,state,now);
+        learner.observe(state,now);
+        MatchPolicy.Move baseline=policy.decide(controls,now);
+        OnlinePolicy.Choice choice=learner.choose(baseline,controls,state);
+        if(choice!=null){act(choice);return;}
+        report("Esperando control · "+controls.size()+" señales");
+        later(750);
     }
     @android.annotation.TargetApi(30)
     private void frame(List<MatchPolicy.Control> controls){
         final int session=generation;
         takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
-                if(session!=generation)return; report("Captura no disponible ("+code+")");later(1200);
+                if(session!=generation)return; decide(controls);
             }
             public void onSuccess(ScreenshotResult result){
                 Bitmap copy;
                 try(HardwareBuffer buffer=result.getHardwareBuffer()){
                     if(session!=generation || !focused()){if(session==generation)stop("Cliente fuera de foco.");return;}
                     Bitmap raw=Bitmap.wrapHardwareBuffer(buffer,result.getColorSpace());
-                    if(raw==null){later(900);return;}
+                    if(raw==null){decide(controls);return;}
                     try{copy=raw.copy(Bitmap.Config.ARGB_8888,false);}finally{raw.recycle();}
                 }
                 HudVision.add(copy,controls);
-                MatchPolicy.Move visual=policy.decide(controls,SystemClock.uptimeMillis());
-                if(visual!=null){copy.recycle();act(visual);return;}
+                int stage=MatchPolicy.stage(controls);
+                if(MatchPolicy.inMatch(stage) || (stage>=0 && !learner.hasRecentCombat())){
+                    copy.recycle();decide(controls);return;
+                }
                 if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
                 ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
                     copy.recycle();
@@ -115,16 +141,14 @@ public class AgentService extends AccessibilityService {
                             Rect r=line.getBoundingBox();if(r!=null)controls.add(new MatchPolicy.Control(
                                 MatchPolicy.normalize(line.getText()),r.centerX(),r.centerY()));
                         }
-                        MatchPolicy.Move move=policy.decide(controls,SystemClock.uptimeMillis());
-                        if(move!=null){act(move);return;}
-                        report("Esperando control · "+controls.size()+" señales");
-                    }else status="OCR no disponible. Reintentando.";
-                    later(750);
+                    }
+                    decide(controls);
                 });
             }
         });
     }
-    private void act(MatchPolicy.Move m){
+    private void act(OnlinePolicy.Choice choice){
+        MatchPolicy.Move m=choice.move();
         if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}
         final int session=generation;
         float x=m.control().x(),y=m.control().y();
@@ -137,6 +161,7 @@ public class AgentService extends AccessibilityService {
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation)return;
                 policy.completed(m,SystemClock.uptimeMillis());
+                learner.completed(choice,SystemClock.uptimeMillis());
                 later(m.name().equals("Regresar a base")?8500:550);
             }
             @Override public void onCancelled(GestureDescription g){if(session==generation){status="Gesto cancelado.";later(750);}}
