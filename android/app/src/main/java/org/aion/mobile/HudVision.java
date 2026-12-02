@@ -75,6 +75,38 @@ final class HudVision {
             if(accepted.size()==5)break;
         }
     }
+    private int[] stickKnob(){
+        int[] best=null;
+        int highest=0,offset=Math.max(3,h/34);
+        for(int y=h*45/100;y<h*85/100;y++)for(int x=w/9;x<w/4;x++){
+            int color=rgb[y*w+x],r=(color>>16)&255,g=(color>>8)&255,b=color&255;
+            if(g-r<48 || b<g || b-g>28 || r>85 || g>180)continue;
+            int contrast=0;boolean teal=true;
+            for(int k=0;k<4;k++){
+                int sx=x+(k==0?offset:k==1?-offset:0),sy=y+(k==2?offset:k==3?-offset:0);
+                int v=rgb[sy*w+sx];
+                if(((v>>8)&255)-((v>>16)&255)<30 || luma(x,y)-luma(sx,sy)<15)teal=false;
+            }
+            for(int ox:new int[]{-offset,offset})for(int oy:new int[]{-offset,offset})
+                {
+                    int v=rgb[(y+oy)*w+x+ox];
+                    if(((v>>8)&255)-((v>>16)&255)<21 || (v&255)-((v>>16)&255)<22)teal=false;
+                    contrast+=luma(x,y)-luma(x+ox,y+oy);
+                }
+            if(teal && contrast>highest && contrast>80){highest=contrast;best=new int[]{x,y};}
+        }
+        return best;
+    }
+    private boolean notificationAt(int x,int y){
+        if(x<w*.36 || x>w*.64 || y<h*.15 || y>h*.28)return false;
+        int letters=0;
+        for(int yy=Math.max(0,y-5);yy<=Math.min(h-1,y+5);yy++)
+            for(int xx=w*44/100;xx<w*56/100;xx++){
+                int c=rgb[yy*w+xx],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+                if(r>135 && g>125 && r>b+30)letters++;
+            }
+        return letters>=12;
+    }
     private int[] mobileStickAnchor(Bitmap source){
         int x=(int)(w*.196),y=(int)(h*.782),count=0;
         int left=Math.max(0,x-h/14),right=Math.min(w,x+h/14);
@@ -119,6 +151,32 @@ final class HudVision {
         found.sort(java.util.Comparator.comparingDouble(b->Math.hypot(b[0]-ax,b[1]-ay)));
         return found;
     }
+    // Score short corridors from the hero's feet. Blue void, dark walls and strong
+    // edges reduce the score; small bright violet route markers increase it.
+    private void terrain(int[] player,Bitmap source,List<MatchPolicy.Control> out){
+        int px=player[0],py=Math.min(h-1,player[1]+h/8);
+        for(int k=0;k<16;k++){
+            double angle=k*Math.PI/8,dx=Math.cos(angle),dy=Math.sin(angle);
+            int sum=0,guide=0,count=0;
+            for(int d=h/15;d<h*.43;d+=2)for(int side=-4;side<=4;side+=2){
+                int x=(int)Math.round(px+dx*d-dy*side),y=(int)Math.round(py+dy*d+dx*side);
+                count++;
+                if(x<4||x>=w-4||y<h*.12||y>=h*.92){sum-=70;continue;}
+                int v=rgb[y*w+x],r=(v>>16)&255,g=(v>>8)&255,b=v&255;
+                boolean voidOrWall=(b>r+26 && b>g+10)||luma(x,y)<54;
+                int edge=Math.abs(luma(x+2,y)-luma(x-2,y))+Math.abs(luma(x,y+2)-luma(x,y-2));
+                sum+=voidOrWall?-60:30-Math.min(70,edge);
+                if(d>h*.09 && r>165 && b>175 && g+22<r && g+25<b)guide++;
+            }
+            int score=sum/Math.max(1,count)+Math.min(36,guide*4);
+            out.add(new MatchPolicy.Control("PATH/"+k,(int)(dx*1000),(int)(dy*1000),score));
+        }
+        // Sample the world away from the hero and HUD to measure camera motion.
+        for(int row=0;row<4;row++)for(int col=0;col<6;col++){
+            int x=w*(24+col*9)/100,y=h*(32+row*11)/100;
+            out.add(new MatchPolicy.Control("SCENE",col,row,luma(x,y)));
+        }
+    }
     static void add(Bitmap source,List<MatchPolicy.Control> out) {
         if(source.getWidth()<source.getHeight() || source.getWidth()<256) return;
         int h=Math.round(384f*source.getHeight()/source.getWidth());
@@ -129,27 +187,23 @@ final class HudVision {
             List<int[]> allies=v.bars(true,192,h/2);
             if(allies.isEmpty())return;
             int[] player=allies.get(0);
-            int[] stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
+            int[] stick=v.stickKnob();
+            if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
             int[] attack=v.sword();
             if(attack==null)attack=v.ring(.77,.96,.59,.94,Math.max(h/8,(int)(h*.16)));
             if(stick==null)stick=v.mobileStickAnchor(source);
             if(stick==null || attack==null)return;
             List<int[]> enemies=v.bars(false,player[0],player[1]);
+            enemies.removeIf(e->v.notificationAt(e[0],e[1]) || (Math.abs(e[0]-player[0])<Math.max(5,player[2]/2) && Math.abs(e[1]-player[1])<=Math.max(4,h/35))
+                || (e[0]<v.w*.2 && e[1]<h*.32) || (e[0]>v.w*.70 && e[1]<h*.24));
             for(int[] enemy:enemies)out.add(new MatchPolicy.Control("ENEMY",enemy[0]*source.getWidth()/384,enemy[1]*source.getHeight()/h,enemy[2]));
             v.icons(source,attack,out);
-            // Direction between friendly and opposing markers on a top-left minimap.
-            int green=0,red=0,gx=0,gy=0,rx=0,ry=0;
-            for(int y=2;y<h*.23;y++)for(int x=2;x<h*.23;x++){
-                int color=v.rgb[y*v.w+x];
-                int blue=color&255, g=(color>>8)&255, r=(color>>16)&255;
-                if(blue>130 && blue>r*1.6 && g>r*1.3){green++;gx+=x;gy+=y;}
-                else if(v.barPixel(color,false)){red++;rx+=x;ry+=y;}
-            }
-            if(green>=4 && red>=4){
-                int dx=rx/red-gx/green,dy=ry/red-gy/green;
-                if(Math.hypot(dx,dy)>h*.055)out.add(new MatchPolicy.Control("OBJECTIVE",
-                    (player[0]+dx*4)*source.getWidth()/384,(player[1]+dy*4)*source.getHeight()/h));
-            }
+            v.terrain(player,source,out);
+            MatchPolicy.Control best=null;
+            for(MatchPolicy.Control c:out)if(c.label().startsWith("PATH/") && (best==null || c.barWidth()>best.barWidth()))best=c;
+            if(best!=null && best.barWidth()>0)out.add(new MatchPolicy.Control("OBJECTIVE",
+                player[0]*source.getWidth()/384+best.x()*source.getWidth()/6000,
+                player[1]*source.getHeight()/h+best.y()*source.getWidth()/6000));
             String[] names={"PLAYER","JOYSTICK","ATTACK"};
             int[][] pts={player,stick,attack};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)

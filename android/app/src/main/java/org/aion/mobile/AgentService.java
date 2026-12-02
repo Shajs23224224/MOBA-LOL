@@ -18,6 +18,7 @@ public class AgentService extends AccessibilityService {
     private final MatchPolicy policy=new MatchPolicy();
     private OnlinePolicy learner;
     private MatchStrategy strategy;
+    private Navigation navigation;
     private int lifetime;
     private final Runnable tick=this::observe;
     private String target="";
@@ -50,7 +51,7 @@ public class AgentService extends AccessibilityService {
             reading=false;
             if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks()){
                 String goal=objective(block.getText().replace('\n',' '));
-                if(!goal.isEmpty()){mission=goal;missionUntil=SystemClock.uptimeMillis()+12000;}
+                if(!goal.isEmpty()){mission=goal;missionUntil=SystemClock.uptimeMillis()+60000;}
                 for(Text.Line line:block.getLines()){
                     Rect r=line.getBoundingBox();String label=MatchPolicy.normalize(line.getText());
                     if(r!=null && label.matches("(TORRE( ENEMIGA)?|ENEMY TURRET|TURRET|TOWER)")){
@@ -98,7 +99,7 @@ public class AgentService extends AccessibilityService {
                     .putInt("total",++lifetime).apply();
             }
         };
-        learner=new OnlinePolicy(memory);strategy=new MatchStrategy(memory);
+        learner=new OnlinePolicy(memory);strategy=new MatchStrategy(memory);navigation=new Navigation();
         reading=false;towerLabel=null;mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     void stop(String reason){ generation++; learner=null; target="";ui.removeCallbacks(tick);
@@ -170,6 +171,7 @@ public class AgentService extends AccessibilityService {
             OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
             if(trial!=null)choice=trial;
         }
+        choice=navigation.steer(choice,controls,state);
         if(choice!=null){act(choice);return;}
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
@@ -230,7 +232,7 @@ public class AgentService extends AccessibilityService {
                 if(session!=generation)return;
                 policy.completed(m,SystemClock.uptimeMillis());
                 learner.completed(choice,SystemClock.uptimeMillis());
-                strategy.completed(choice);
+                strategy.completed(choice);navigation.completed(m);
                 later(m.name().equals("Regresar a base")?8500:Math.max(40,520-(SystemClock.uptimeMillis()-lastCapture)));
             }
             @Override public void onCancelled(GestureDescription g){if(session==generation){status="Gesto cancelado.";later(750);}}
