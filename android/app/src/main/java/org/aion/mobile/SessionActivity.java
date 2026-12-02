@@ -49,9 +49,15 @@ public class SessionActivity extends Activity {
             if (AgentService.instance == null) { AgentService.status = "Habilita AION en Accesibilidad."; return; }
             Intent game = getPackageManager().getLaunchIntentForPackage(pkg());
             if (game == null) { AgentService.status = "El cliente ya no está disponible."; return; }
-            AgentService.instance.begin(pkg());
-            try { startActivity(game); }
-            catch (RuntimeException err) { AgentService.instance.stop("Android no pudo abrir el cliente."); }
+            new AlertDialog.Builder(this).setTitle("Sesión autorizada")
+                .setMessage("Activa AION solo en un cliente propio o en un entorno donde el operador permita explícitamente el control y aprendizaje automatizados. No lo uses en partidas públicas sin ese permiso.")
+                .setNegativeButton("Cancelar",null)
+                .setPositiveButton("Tengo autorización",(d,w)->{
+                    if(AgentService.instance==null)return;
+                    AgentService.instance.begin(pkg());
+                    try { startActivity(game); }
+                    catch (RuntimeException err) { AgentService.instance.stop("Android no pudo abrir el cliente."); }
+                }).show();
         });
         status = new TextView(this);
         box.addView(status);

@@ -34,6 +34,7 @@ final class OnlinePolicy {
     final Policy tactical=Policy.newCombatPolicy();
     int neuralUpdates;
     final CombatNetwork combat=new CombatNetwork();
+    final TacticalExperts experts=new TacticalExperts();
     Runnable checkpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
@@ -89,7 +90,7 @@ final class OnlinePolicy {
             return new Choice(initial,"fixed",s);
         }else{
             Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
-            if(stick!=null && s.distance()>.018){
+            if(stick!=null && s.distance()>(s.enemy()!=null?.065:.018)){
                 float dx=s.goal().x()-s.player.x(),dy=s.goal().y()-s.player.y();
                 float len=(float)Math.hypot(dx,dy);
                 for(int duration:new int[]{320,510}){
@@ -97,14 +98,14 @@ final class OnlinePolicy {
                 }
             }
             Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
-            if(attack!=null && (s.enemy!=null || options.isEmpty()))
+            if(attack!=null && (s.enemy!=null && (s.distance()<0 || s.distance()<.16) || options.isEmpty()))
                 add(options,new Move("Ataque básico",attack,0,0,80),"attack",s);
-            if(s.enemy!=null)for(int i=1;i<=3;i++){
+            if(s.enemy!=null && (s.distance()<0 || s.distance()<.19))for(int i=1;i<=3;i++){
                 Control skill=get(controls,"HABILIDAD "+i,"SKILL "+i);
                 if(skill!=null)add(options,new Move("Usar habilidad "+i,skill,0,0,90),"skill"+i,s);
             }
         }
-        if(inMatch(s.stage) && s.enemy!=null)discovery.options(options,controls,s);
+        if(inMatch(s.stage) && s.enemy!=null && (s.distance()<0 || s.distance()<.19))discovery.options(options,controls,s);
         if(options.isEmpty())return new Choice(initial,"fixed",s);
         long total=0;
         for(Choice c:options)total+=memory.read(c.key()).visits;
@@ -112,7 +113,7 @@ final class OnlinePolicy {
         for(Choice c:options){
             Estimate e=memory.read(c.key());
             double score=e.value+.43*Math.sqrt(Math.log(total+2)/(1.+e.visits));
-            if(CombatNetwork.supports(c))score+=.45*combat.predict(c)+.35*tactical.preference(c);
+            if(CombatNetwork.supports(c))score+=.35*combat.predict(c)+.30*tactical.preference(c)+.35*experts.predict(c);
             if(c.move.control().equals(initial.control()))score+=.035;
             if(score>highest){best=c;highest=score;}
         }
@@ -148,7 +149,7 @@ final class OnlinePolicy {
         }
         Estimate old=memory.read(action.key());
         float rate=Math.max(.16f,1f/(1+old.visits));
-        if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);neuralUpdates++;checkpoint.run();}
+        if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);neuralUpdates++;checkpoint.run();}
         update(action.key(),reward,rate);
         pending=null;
     }

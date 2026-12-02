@@ -105,7 +105,10 @@ public class AgentService extends AccessibilityService {
         if(!saved.isEmpty())try{learner.combat.restore(android.util.Base64.decode(saved,2));}catch(IllegalArgumentException ignored){}
         String weights=prefs.getString("tactical_v1","");
         if(!weights.isEmpty())try{learner.tactical.resume(android.util.Base64.decode(weights,2));}catch(IllegalArgumentException ignored){}
-        saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2)).apply();
+        String experts=prefs.getString("experts_v1","");
+        if(!experts.isEmpty())try{learner.experts.restore(android.util.Base64.decode(experts,2));}catch(IllegalArgumentException ignored){}
+        saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
+            .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0)saveTactical.run();prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
         strategy=new MatchStrategy(memory);navigation=new Navigation();
         reading=false;towerLabel=null;mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
@@ -175,7 +178,8 @@ public class AgentService extends AccessibilityService {
         MatchPolicy.Move baseline=policy.decide(controls,now);
         OnlinePolicy.Choice choice=learner.choose(baseline,controls,state);
         choice=strategy.choose(choice,controls,state,now);
-        if(choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")){
+        if(choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
+                && state.enemy()!=null && state.distance()>=0 && state.distance()<.19){
             OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
             if(trial!=null)choice=trial;
         }
@@ -194,14 +198,14 @@ public class AgentService extends AccessibilityService {
         lastCapture=SystemClock.uptimeMillis();
         takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
-                if(session!=generation)return; decide(controls);
+                if(session!=generation)return; releaseStick();report("Captura no disponible; gesto detenido");later(500);
             }
             public void onSuccess(ScreenshotResult result){
                 Bitmap copy;
                 try(HardwareBuffer buffer=result.getHardwareBuffer()){
                     if(session!=generation || !focused()){if(session==generation)stop("Cliente fuera de foco.");return;}
                     Bitmap raw=Bitmap.wrapHardwareBuffer(buffer,result.getColorSpace());
-                    if(raw==null){decide(controls);return;}
+                    if(raw==null){releaseStick();later(500);return;}
                     try{copy=raw.copy(Bitmap.Config.ARGB_8888,false);}finally{raw.recycle();}
                 }
                 HudVision.add(copy,controls);
@@ -227,11 +231,22 @@ public class AgentService extends AccessibilityService {
     }
     private GestureDescription.StrokeDescription held;
     private float originX,originY,endX,endY;
+    private final MotorIntent motor=new MotorIntent();
     private void releaseStick(){
+        motor.reset();
         if(held==null)return;
         Path still=new Path();still.moveTo(endX,endY);
         var end=held.continueStroke(still,0,1,false);held=null;
         dispatchGesture(new GestureDescription.Builder().addStroke(end).build(),null,ui);
+    }
+    private void finished(OnlinePolicy.Choice choice,int session,boolean stick){
+        if(session!=generation)return;
+        var m=choice.move();long now=SystemClock.uptimeMillis();
+        policy.completed(m,now);learner.completed(choice,now);strategy.completed(choice);navigation.completed(m);
+        later(m.name().equals("Regresar a base")?8500:Math.max(0,(stick?340:380)-(now-lastCapture)));
+    }
+    private void failedGesture(int session){
+        if(session==generation){held=null;motor.reset();report("Android canceló o rechazó el gesto");later(750);}
     }
     private void act(OnlinePolicy.Choice choice){
         MatchPolicy.Move m=choice.move();
@@ -242,17 +257,21 @@ public class AgentService extends AccessibilityService {
         float radius=Math.min(getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels)*.07f;
         GestureDescription.Builder builder=new GestureDescription.Builder();
         Path path=new Path();
+        int holdMs=0;
         if(stick){
-            if(held==null){originX=x;originY=y;endX=x;endY=y;}
+            if(held==null){originX=x;originY=y;endX=x;endY=y;motor.reset();}
+            MotorIntent.Command command=motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo"));
             path.moveTo(endX,endY);
-            endX=originX+m.dx()*radius;endY=originY+m.dy()*radius;
+            endX=originX+command.x()*radius;endY=originY+command.y()*radius;
             path.lineTo(endX,endY);
-            held=held==null?new GestureDescription.StrokeDescription(path,0,90,true):held.continueStroke(path,0,90,true);
+            // Move to the selected offset quickly, then hold it with the SAME pointer.
+            int slideMs=85;holdMs=command.durationMs()-slideMs;
+            held=held==null?new GestureDescription.StrokeDescription(path,0,slideMs,true):held.continueStroke(path,0,slideMs,true);
             builder.addStroke(held);
         }else{
             if(held!=null){
                 Path end=new Path();end.moveTo(endX,endY);
-                builder.addStroke(held.continueStroke(end,0,1,false));held=null;
+                builder.addStroke(held.continueStroke(end,0,1,false));held=null;motor.reset();
             }
             path.moveTo(x,y);
             if(m.dx()!=0 || m.dy()!=0)path.lineTo(x+m.dx()*radius,y+m.dy()*radius);
@@ -260,16 +279,22 @@ public class AgentService extends AccessibilityService {
         }
         GestureDescription gesture=builder.build();
         report(m.name()+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label());
+        final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation)return;
-                policy.completed(m,SystemClock.uptimeMillis());
-                learner.completed(choice,SystemClock.uptimeMillis());
-                strategy.completed(choice);navigation.completed(m);
-                later(m.name().equals("Regresar a base")?8500:Math.max(40,520-(SystemClock.uptimeMillis()-lastCapture)));
+                if(!stick){finished(choice,session,false);return;}
+                if(!focused()||held==null){stop("Cliente fuera de foco.");return;}
+                Path still=new Path();still.moveTo(endX,endY);
+                held=held.continueStroke(still,0,remaining,true);
+                GestureDescription stay=new GestureDescription.Builder().addStroke(held).build();
+                if(!dispatchGesture(stay,new GestureResultCallback(){
+                    @Override public void onCompleted(GestureDescription done){finished(choice,session,true);}
+                    @Override public void onCancelled(GestureDescription cancelled){failedGesture(session);}
+                },ui))failedGesture(session);
             }
-            @Override public void onCancelled(GestureDescription g){if(session==generation){held=null;status="Gesto cancelado.";later(750);}}
+            @Override public void onCancelled(GestureDescription g){failedGesture(session);}
         },ui);
-        if(!sent){held=null;status="Android rechazó el gesto.";later(900);}
+        if(!sent)failedGesture(session);
     }
 }

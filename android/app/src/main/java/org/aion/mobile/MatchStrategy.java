@@ -23,7 +23,7 @@ final class MatchStrategy {
     private String key;
     private OnlinePolicy.State start;
     private long matchStart=-1,began;
-    private int steps,lastHealth=-1;
+    private int steps,lastHealth=-1,peakHealth;
     private long pressureUntil;
     private boolean credited;
     MatchStrategy(OnlinePolicy.Memory memory){this.memory=memory;}
@@ -34,7 +34,7 @@ final class MatchStrategy {
             (float)(old.value()+rate*(target-old.value()))));
     }
     private void clearOption(){active=null;steps=0;credited=false;}
-    private void endMatch(){lastHealth=-1;pressureUntil=0;clearOption();previous=null;matchVisits.clear();matchStart=-1;}
+    private void endMatch(){lastHealth=-1;peakHealth=0;pressureUntil=0;clearOption();previous=null;matchVisits.clear();matchStart=-1;}
     void boundary(List<Control> controls,OnlinePolicy.State s,long now){
         if(inMatch(s.stage())){if(matchStart<0)matchStart=now;return;}
         boolean won=get(controls,"VICTORY","VICTORIA")!=null,lost=get(controls,"DEFEAT","DERROTA")!=null;
@@ -89,6 +89,8 @@ final class MatchStrategy {
         int hostiles=0;
         for(Control c:controls)if(c.label().equals("ENEMY"))hostiles++;
         if(hostiles>=2 && hp>0 && lastHealth>=hp+4)pressureUntil=now+1400;
+        if(hp>0)peakHealth=Math.max(peakHealth,hp);
+        if(peakHealth>=16 && hp>0 && hp<=.30*peakHealth && hostiles>0)pressureUntil=now+2500;
         lastHealth=hp;
         if(now<pressureUntil && goals.contains(Goal.REPLEGARSE))requested=Goal.REPLEGARSE;
         if(requested!=null){
@@ -133,7 +135,9 @@ final class MatchStrategy {
             return micro;
         }
         float dx=target.x()-s.player().x(),dy=target.y()-s.player().y();
-        float scale=(active==Goal.REPLEGARSE?-1:1)/(float)Math.hypot(dx,dy);
+        float length=(float)Math.hypot(dx,dy);
+        if(length<1)return micro;
+        float scale=(active==Goal.REPLEGARSE?-1:1)/length;
         return new OnlinePolicy.Choice(new Move(active==Goal.REPLEGARSE?"Replegarse":"Avanzar · "+label(),
             stick(controls),dx*scale,dy*scale,410),"macro/"+active,s);
     }
