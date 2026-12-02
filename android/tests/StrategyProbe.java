@@ -35,6 +35,17 @@ class StrategyProbe {
         var strat=new MatchStrategy(memory);
         var micro=new OnlinePolicy.Choice(new Move("Ataque",ready.get(1),0,0,80),"attack",s);
         strat.boundary(ready,s,1000);strat.choose(micro,ready,s,1000);strat.completed(micro);
+        var siege=new ArrayList<Control>();
+        siege.add(new Control("JOYSTICK",100,120));siege.add(new Control("PLAYER",450,220));
+        siege.add(new Control("ENEMY TURRET",750,200));siege.add(new Control("ATTACK",900,400));
+        var siegeState=state(siege);
+        var siegePolicy=new MatchStrategy(memory);
+        siegePolicy.boundary(siege,siegeState,2100);
+        var approach=siegePolicy.choose(null,siege,siegeState,2100);
+        check(approach.arm().equals("macro/ASEDIAR") && approach.move().dx()>0);
+        siege.set(2,new Control("ENEMY TURRET",470,205));
+        var hit=siegePolicy.choose(null,siege,state(siege),2500);
+        check(hit.arm().equals("macro/ASEDIAR") && hit.move().control().label().equals("ATTACK"));
         var loss=List.of(new Control("DEFEAT",20,20));
         strat.boundary(loss,state(loss),5000);
         check(memory.entries.entrySet().stream().anyMatch(e->e.getKey().startsWith("macro/")&&e.getValue().value()<0));
