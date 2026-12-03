@@ -19,8 +19,8 @@ final class ScreenSemantics {
             out.add(new Control("TEXT/"+s,x,y));
             double xx=x/(double)w,yy=y/(double)h;
             if(yy>.67&&xx>.33&&xx<.73){
-                if(s.matches("REGRESAR|RECALL|REGRESAR A BASE|RETIRADA"))out.add(new Control("RECALL",x,y));
-                if(s.matches("REGEN\\.?|REGENERAR|REGENERATION|RECUPERAR"))out.add(new Control("REGENERAR",x,y));
+                if(s.matches("REGRESAR|RECALL|REGRESAR A BASE|RETIRADA"))out.add(new Control("HUD/TEXT/RECALL",x,y));
+                if(s.matches("REGEN\\.?|REGENERAR|REGENERATION|RECUPERAR"))out.add(new Control("HUD/TEXT/REGEN",x,y));
             }
             if(s.matches("VIDA BAJA|LOW HEALTH|LOW HP|HP CRITICO"))out.add(new Control("LOW HEALTH",x,y));
             if(yy<.23&&xx>.73&&s.matches("COMPRAR RECOMENDADO|BUY RECOMMENDED|COMPRAR EQUIPO|BUY EQUIPMENT"))

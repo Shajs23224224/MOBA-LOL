@@ -46,7 +46,7 @@ final class ThreatVision {
                 boolean body=false;
                 for(Control e:entities)if(e.label().matches("PLAYER|ALLY|ENEMY|ENEMY MINION|ALLY MINION")){
                     double dx=Math.abs(cx-e.x()*w/(double)sw),dy=cy-e.y()*h/(double)sh;
-                    if(dx<w*.029&&dy>=-h*.008&&dy<h*.13){body=true;break;}
+                    if(dx<w*.029&&dy>=-h*.008&&dy<(e.label().equals("PLAYER")?h*.19:h*.13)){body=true;break;}
                 }
                 if(!body)out.add(new Control("THREAT/PROJECTILE",sx*sw/(tail*w),sy*sh/(tail*h),Math.max(bw,bh)*sw/w/2));
             }

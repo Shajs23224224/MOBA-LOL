@@ -22,7 +22,7 @@ public class VisionProbe {
         controls.addAll(ScreenSemantics.interpret(lines,640,320));
         check(controls.stream().anyMatch(c->c.label().equals("HUD/GOLD")&&c.barWidth()==1234),"gold");
         check(controls.stream().anyMatch(c->c.label().equals("HUD/TIME")&&c.barWidth()==155),"timer");
-        check(controls.stream().anyMatch(c->c.label().equals("RECALL")),"recall");
+        check(controls.stream().anyMatch(c->c.label().equals("HUD/TEXT/RECALL")),"recall");
         check(controls.stream().noneMatch(c->TargetSafety.visibleHostile(c,controls,640)),"OCR not target");
         System.out.println("Vision decoder, inverse letterbox, NMS, OCR and ally safety OK");
     }

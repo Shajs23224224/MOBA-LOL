@@ -121,7 +121,7 @@ final class MotorIntent {
         var s=choice.before();
         if(!canContinue(controls,s,safe,false))return false;
         String arm=choice.arm();
-        if(arm.equals("upgrade")||choice.move().name().equals("Compra recomendada"))
+        if(arm.equals("upgrade")||arm.equals("hud/regen")||arm.equals("hud/revitalize")||choice.move().name().equals("Compra recomendada"))
             return combatHeading(s,s.enemy());
         if(arm.equals("attack")||arm.equals("skill1")){
             return s.enemy()!=null&&TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth())

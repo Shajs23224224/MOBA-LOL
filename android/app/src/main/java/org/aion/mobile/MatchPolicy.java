@@ -51,7 +51,7 @@ final class MatchPolicy {
         Control buy=get(controls,"COMPRAR RECOMENDADO","BUY RECOMMENDED","COMPRAR EQUIPO","BUY EQUIPMENT");
         if(buy!=null && turn%8==0) return new Move("Compra recomendada",buy,0,0,70);
         Control low=get(controls,"VIDA BAJA","LOW HEALTH","LOW HP","HP CRITICO","HP CRÍTICO");
-        Control recall=get(controls,"RETIRADA","RECALL","REGRESAR A BASE","BASE","REGENERAR");
+        Control recall=get(controls,"RETIRADA","RECALL","REGRESAR A BASE");
         if(low!=null && recall!=null && get(controls,"HUD/HP_PERCENT","HUD/HP_UNKNOWN")==null && playerAbsent(controls)) return new Move("Regresar a base",recall,0,0,80);
         Control enemy=get(controls,"ENEMY","ENEMIGO","HEROE ENEMIGO","HÉROE ENEMIGO","ENEMY HERO");
         Control player=get(controls,"PLAYER","JUGADOR");

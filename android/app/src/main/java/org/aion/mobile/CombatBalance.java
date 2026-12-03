@@ -30,8 +30,8 @@ final class CombatBalance {
                               OnlinePolicy.State s,CombatTactics tactics,CuriousExplorer explorer,long now){
         if(!inMatch(s.stage())){reset();return macro;}
         if(micro!=null&&micro.arm().equals("fixed")&&micro.move().name().equals("Compra recomendada")&&s.enemy()==null)return micro;
-        if(s.enemy()==null&&tactics.retreat(now)&&!tactics.threatened(now)&&now>=recallAfter){
-            Control recall=get(controls,"RECALL","REGRESAR A BASE","RETIRADA","REGENERAR");
+        if(s.enemy()==null&&tactics.retreat(now)&&!tactics.threatened(now)&&now>=recallAfter&&get(controls,"HUD/CONTROL/RECALL")==null){
+            Control recall=get(controls,"RECALL","REGRESAR A BASE","RETIRADA");
             if(recall!=null){recallAfter=now+10000;return new OnlinePolicy.Choice(new Move("Regresar a base",recall,0,0,80),"fixed",s);}
         }
         if(s.enemy()!=null){

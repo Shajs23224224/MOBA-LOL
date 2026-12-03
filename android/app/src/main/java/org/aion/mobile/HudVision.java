@@ -217,6 +217,7 @@ final class HudVision {
             int[][] pts={stick,attack};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)
                 out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
+            out.addAll(HudControls.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out));
         } finally { if(b!=source)b.recycle(); }
     }
 }

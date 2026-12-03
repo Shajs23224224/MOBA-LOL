@@ -116,6 +116,8 @@ final class BattleVision {
                 // hostile fill needs a framed bar or an independently verified track.
                 if(!compact&&b.width()<w*.021&&!framed)continue;
                 if(body){
+                    // A compact remnant within the own model is not enough to identify a minion.
+                    if(compact&&Math.abs(b.x()-player.x())<w*.035&&b.y()-player.y()<h*.16)continue;
                     // Avatar clothing has uneven borders; in the overlapping body region
                     // demand a thin, contiguous bar with a dark frame on both edges.
                     int solid=0;
