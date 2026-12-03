@@ -48,7 +48,7 @@ public class AgentService extends AccessibilityService {
     private String target="";
     private int generation,frameWidth,frameHeight;
     private TextRecognizer ocr;
-    private long lastRead,missionUntil,lastCapture;
+    private long lastRead,missionUntil,lastCapture,lastScreenshotRequest;
     private boolean reading, scanning;
     static volatile String teamStatus="Equipos: esperando minimapa y barras de salud.";
     static volatile String visionStatus="OCR listo · YOLO sin modelo importado";
@@ -315,7 +315,7 @@ public class AgentService extends AccessibilityService {
             collect(root,controls,0,new int[]{350});
         }finally{if(root!=null)root.recycle();}
         if(Build.VERSION.SDK_INT>=30)frame(controls);
-        else decide(controls);
+        else {lastCapture=SystemClock.uptimeMillis();decide(controls);}
     }
     private void decide(List<MatchPolicy.Control> controls){
         int session=generation;
@@ -339,8 +339,8 @@ public class AgentService extends AccessibilityService {
             }
         }
         boolean gameplay=lobby.gameplay(controls);
-        if(gameplay&&Build.VERSION.SDK_INT>=30&&now-lastCapture>=650){releaseStick();report("Imagen antigua · recapturando");later(40);return;}
         if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
+        if(gameplay&&Build.VERSION.SDK_INT>=30&&now-lastCapture>=650){releaseStick();report("Imagen antigua · recapturando");later(40);return;}
         TargetSafety.sanitize(controls,width);
         mapTracker.stabilize(controls,now);
         learner.structures.fuse(controls,width,now);
@@ -465,7 +465,11 @@ public class AgentService extends AccessibilityService {
     @android.annotation.TargetApi(30)
     private void frame(List<MatchPolicy.Control> controls){
         final int session=generation;
-        lastCapture=SystemClock.uptimeMillis();
+        long now=SystemClock.uptimeMillis();
+        long delay=350-(now-lastScreenshotRequest);
+        if(delay>0){later(delay);return;}
+        lastScreenshotRequest=now;
+        lastCapture=now;
         final long operation=watch("captura",1800);
         try{takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
@@ -495,7 +499,7 @@ public class AgentService extends AccessibilityService {
                 }
                 // Always OCR the lobby, even when accessibility has a partial button label.
                 // HUD false positives on hero portraits must not skip menu OCR.
-                if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null&&MatchPolicy.get(controls,"HUD/MODE_SELECTOR","HUD/LOBBY_BLUE")==null){
+                if(lobby.useBattleVision(controls)){
                     try{readMission(copy);}catch(RuntimeException ignored){}processVision(copy,controls,session);return;
                 }
                 readLobby(copy,controls,session);

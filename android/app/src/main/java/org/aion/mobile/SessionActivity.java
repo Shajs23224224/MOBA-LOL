@@ -101,7 +101,7 @@ public class SessionActivity extends Activity {
         evaluation=new TextView(this);evaluation.setTextIsSelectable(true);box.addView(evaluation);
         perception=new TextView(this);box.addView(perception);
         TextView help = new TextView(this);
-        help.setText("Regresa a esta pantalla para detener la sesión. Puedes salir al inicio del teléfono para interrumpir los gestos. La visión se procesa en el dispositivo.");
+        help.setText("Elige el juego, activa el servicio AION en Accesibilidad y pulsa ACTIVAR INTELIGENCIA ARTIFICIAL. Mantén el juego en primer plano. En partida, AION usa el joystick para avanzar y busca un objetivo visible antes de atacar. Para interrumpir la sesión, toca Detener AION sobre el juego.");
         box.addView(help);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){

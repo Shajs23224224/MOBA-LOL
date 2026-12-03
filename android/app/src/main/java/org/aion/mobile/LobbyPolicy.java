@@ -110,6 +110,13 @@ final class LobbyPolicy {
             return world&&player;
         return world||stick&&atk&&player||played&&!finished&&(stick||atk)&&(player||stick&&atk);
     }
+    boolean useBattleVision(List<Control> controls){
+        if(!gameplay(controls)||has(controls,"HUD/MODE_SELECTOR"))return false;
+        boolean battlefield=has(controls,"PLAYER","JUGADOR")&&has(controls,"MAP_SELF")
+            &&has(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")
+            &&has(controls,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
+        return battlefield||inPlay()&&!has(controls,"HUD/LOBBY_GOLD","HUD/LOBBY_BLUE");
+    }
     static void clearFalseHud(List<Control> c){
         c.removeIf(x->x.label().matches("JOYSTICK|MOVEMENT JOYSTICK|MOVIMIENTO|ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK"));
     }

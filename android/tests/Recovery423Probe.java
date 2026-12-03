@@ -25,6 +25,12 @@ final class Recovery423Probe {
         check(enemies.size()==1&&enemies.get(0).x()>520,"reject banner and armor, retain actual rival: "+enemies);
         var frame=new ArrayList<>(List.of(new Control("PLAYER",778,267,28),new Control("HUD/HP_PERCENT",778,267,100),new Control("JOYSTICK",302,542),new Control("ATTACK",1280,570),new Control("MAP_SELF",175,887,240),new Control("MAP_ALLY_CORE",185,831),new Control("MAP_ENEMY_CORE",822,157)));
         for(int k=0;k<16;k++)frame.add(new Control("PATH/"+k,(int)(Math.cos(k*Math.PI/8)*1000),(int)(Math.sin(k*Math.PI/8)*1000),25));
+        var lobby=new LobbyPolicy(LobbyPolicy.Mode.values()[0],false);
+        frame.add(new Control("HUD/LOBBY_GOLD",1200,540));
+        check(lobby.useBattleVision(frame),"visible battlefield bypasses slow menu OCR on first frame");
+        frame.add(new Control("HUD/MODE_SELECTOR",600,300));
+        check(!lobby.useBattleVision(frame),"selector retains menu OCR");
+        frame.removeIf(x->x.label().equals("HUD/MODE_SELECTOR")||x.label().equals("HUD/LOBBY_GOLD"));
         var s=OnlinePolicy.State.from(frame,1536);
         var step=new Navigation().steer(null,frame,s);
         check(step!=null&&step.move().dx()>.3&&step.move().dy()<-.3&&step.move().duration()>=520,"healthy base exit prioritizes front");
