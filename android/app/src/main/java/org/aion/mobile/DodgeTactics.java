@@ -17,12 +17,12 @@ final class DodgeTactics {
     private double committedX,committedY,lastClearance=Double.NaN;
     private String committedKind="";private Control beforeMap;
     private boolean moved;private List<Risk> lastRisks=new ArrayList<>();
-    private String status="Sin amenaza confirmada";private double urgency=10;
+    private String status="Sin amenaza confirmada";private double urgency=10,latency=.11;
     DodgeTactics(OnlinePolicy.Memory memory){this.memory=memory;}
     boolean urgent(){return !risks.isEmpty()||commitUntil>0&&commitUntil>lastThreat&&clearFrames<2;}
     String status(){return status+" · evasiones "+attempts+"/"+observed;}
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
-        risks.clear();urgency=10;
+        risks.clear();urgency=10;Control ping=get(controls,"HUD/PING_MS");if(ping!=null&&ping.barWidth()>0)latency=Math.max(.055,Math.min(.28,.055+ping.barWidth()/2000.));
         if(!inMatch(s.stage())||s.player()==null){tracks.clear();lastRisks.clear();pending=null;hp=-1;lastDodge=lastThreat=-10000;commitUntil=0;clearFrames=steps=failedProgress=0;beforeMap=null;moved=false;return;}
         Control health=get(controls,"HUD/HP_PERCENT"),origin=get(controls,"THREAT/ORIGIN");if(origin==null)origin=s.player();
         int oldHp=hp;hp=health==null?-1:health.barWidth();double w=s.screenWidth();
@@ -74,16 +74,13 @@ final class DodgeTactics {
     private double score(double x,double y,double travel,boolean dash,TowerTactics tower,List<Control> controls){
         double min=1;
         for(Risk risk:risks){
-            Track t=risk.t;double at=Math.max(.18,Math.min(.65,risk.time));double px=t.x+t.vx*at,py=t.y+t.vy*at;
-            if(!t.type.endsWith("PROJECTILE")){px=t.x;py=t.y;}
-            double d=Math.hypot(px-x*travel,py-y*travel)-t.radius;
-            if(t.type.endsWith("PROJECTILE")){
-                // Cross the incoming path, not the projectile's direction of travel.
-                double speed=Math.hypot(t.vx,t.vy);if(speed>.001){
-                    double side=Math.abs(x*t.vy-y*t.vx)/speed;
-                    d=Math.min(d,travel*side-t.radius*.65);
-                }
-            }min=Math.min(min,d);
+            Track t=risk.t;boolean projectile=t.type.endsWith("PROJECTILE");
+            double horizon=projectile?Math.max(.40,Math.min(.95,risk.time+.22)):.85;
+            var prediction=EvasionForecast.evaluate(t.x,t.y,projectile?t.vx:0,projectile?t.vy:0,t.radius,x,y,dash,projectile,latency,horizon);
+            double d=prediction.clearance()-.055*prediction.exposure();
+            if(!projectile)d-=.035*prediction.exitTime();
+            else {double speed=Math.hypot(t.vx,t.vy);if(speed>.001)d+=.025*Math.abs(x*t.vy-y*t.vx)/speed;}
+            min=Math.min(min,d);
         }
         double heading=0;Control closest=null;double align=-2;
         for(Control p:controls)if(p.label().startsWith("PATH/")){double a=(p.x()*x+p.y()*y)/1000.;if(a>align){align=a;closest=p;}}
@@ -100,7 +97,7 @@ final class DodgeTactics {
         for(int i=0;i<32;i++){
             double x=Math.cos(i*Math.PI/16),y=Math.sin(i*Math.PI/16);
             for(int m=0;m<2;m++){
-                boolean dash=m==1;if(dash&&(!dyrroth.mobilityReady(now)||urgency>.38)||!dash&&stick==null)continue;
+                boolean dash=m==1;if(dash&&(!dyrroth.mobilityReady(now)||urgency>.65)||!dash&&stick==null)continue;
                 double impact=nearest.t.type.endsWith("PROJECTILE")?Math.max(.12,Math.min(.65,nearest.time)):.65;
                 double travel=dash?.13:Math.min(.085,.14*impact);
                 // Long horizon: estimate two consecutive walking segments, but prefer a real escape direction over zig-zag.
@@ -131,7 +128,7 @@ final class DodgeTactics {
         commitUntil=now+Math.max(450,Math.min(1100,Math.round(urgency*1000)+500));
         status="Evadir "+kind+" · "+(useDash?"S2":"joystick")+" · mantener hasta salir";
         if(useDash)return dyrroth.mobility(s,now,(float)bx,(float)by,"skill2dodge","Dyrroth · esquiva con dash");
-        return new OnlinePolicy.Choice(new Move("Esquiva predictiva",stick,(float)bx,(float)by,300),"dodge/"+kind,s);
+        return new OnlinePolicy.Choice(new Move("Esquiva predictiva",stick,(float)bx,(float)by,(int)Math.max(300,Math.min(510,Math.round((urgency+latency+.18)*1000)))),"dodge/"+kind,s);
     }
     void completed(OnlinePolicy.Choice c,long now){
         boolean dash=c.arm().equals("skill2dodge");if(!dash&&!c.arm().startsWith("dodge/"))return;

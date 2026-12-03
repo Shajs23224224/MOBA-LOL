@@ -231,6 +231,7 @@ public class AgentService extends AccessibilityService {
         learner=new OnlinePolicy(memory);
         brainFile=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_brain_"+pkg+".bin"));
         try{if(brainFile.getBaseFile().length()<=8_000_000)learner.brain.restore(brainFile.readFully());}catch(java.io.IOException ignored){}
+        learner.dyrroth.predictor=learner.brain.combatPrediction;
         String saved=prefs.getString("combat_net_v1","");
         if(!saved.isEmpty())try{learner.combat.restore(android.util.Base64.decode(saved,2));}catch(IllegalArgumentException ignored){}
         String weights=prefs.getString("tactical_v1","");
