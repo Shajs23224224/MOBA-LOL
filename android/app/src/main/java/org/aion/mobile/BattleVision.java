@@ -11,7 +11,7 @@ final class BattleVision {
     private static int color(int p){
         int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
         if(g>=110&&g>r*1.23&&g>b*1.30)return 1;
-        if(r>=115&&r>g*1.5&&r>b*1.38)return 2;
+        if(r>=112&&r-g>=43&&r-b>=30&&r>g*1.38&&r>b*1.24)return 2;
         if(b>=125&&g>=80&&b>r*1.6&&g>r*1.2&&b>g*1.12)return 3;
         return 0;
     }
@@ -28,7 +28,7 @@ final class BattleVision {
                 if(k==0)continue;
                 while(x<w-2&&color(rgb[y*w+x])==k)x++;
                 int len=x-start,cx=(start+x-1)/2;
-                if(len<Math.max(8,w/100)||len>w*.15||hud(cx,y,w,h))continue;
+                if(len<(k==2?Math.max(5,w/150):Math.max(8,w/100))||len>w*.15||hud(cx,y,w,h))continue;
                 // Merge overlapping thin runs into components. Very thick regions are scenery, not HUD bars.
                 int found=-1;
                 for(int j=bars.size()-1;j>=0;j--){Bar b=bars.get(j);if(y-b.bottom>2)continue;
@@ -37,7 +37,7 @@ final class BattleVision {
                 else{Bar b=bars.get(found);bars.set(found,new Bar(k,Math.min(b.left,start),Math.max(b.right,x-1),b.top,y));}
             }
         }
-        bars.removeIf(b->b.bottom==b.top||b.bottom-b.top+1>Math.max(4,h*.022)||b.width()<(b.team==1?1.6:2.7)*(b.bottom-b.top+1));
+        bars.removeIf(b->(b.bottom==b.top&&b.team!=2)||b.bottom-b.top+1>Math.max(4,h*.022)||b.width()<(b.team==1?1.6:2.7)*(b.bottom-b.top+1));
         Bar player=null;double best=Double.MAX_VALUE;
         for(Bar b:bars)if(b.team==1&&b.width()>=w*.012){
             double d=Math.hypot((b.x()-w*.5)/w,(b.y()-h*.39)/h);
@@ -45,10 +45,12 @@ final class BattleVision {
         }
         for(Bar b:bars){
             if(b==player)continue;
-            int darkCount=0,n=0;
+            int darkCount=0,both=0,n=0;
             for(int x=b.left;x<=b.right;x+=2){
-                n++;if(dark(rgb[Math.max(0,b.top-1)*w+x])||dark(rgb[Math.min(h-1,b.bottom+1)*w+x]))darkCount++;}
+                n++;boolean above=dark(rgb[Math.max(0,b.top-1)*w+x]),below=dark(rgb[Math.min(h-1,b.bottom+1)*w+x]);if(above||below)darkCount++;if(above&&below)both++;}
             if(darkCount<Math.max(2,n*.30))continue;
+            // A thin or depleted red bar is hostile only with a bounded health track.
+            if((b.bottom==b.top||b.width()<Math.max(8,w/100))&&both<Math.max(2,n*.65))continue;
             if(b.team==2){
                 boolean resource=player!=null&&b.y()>player.y()&&b.y()-player.y()<h*.034&&
                     (Math.abs(b.left-player.left)<w*.015||Math.min(b.right,player.right)-Math.max(b.left,player.left)>=b.width()*.55);

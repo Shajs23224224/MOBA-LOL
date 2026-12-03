@@ -22,7 +22,7 @@ public class SessionActivity extends Activity {
         public void run() {
             target.setText("Cliente local: " + (pkg().isEmpty() ? "sin elegir" : pkg()));
             status.setText(AgentService.status);
-            perception.setText(AgentService.visionStatus+"\nTexto reconocido (última lectura):\n"+AgentService.screenText);
+            perception.setText(AgentService.visionStatus+"\n"+AgentService.teamStatus+"\nTexto reconocido (última lectura):\n"+AgentService.screenText);
             start.setText(AgentService.running() ? "DETENER" : "ACTIVAR INTELIGENCIA ARTIFICIAL");
             handler.postDelayed(this, 500);
         }

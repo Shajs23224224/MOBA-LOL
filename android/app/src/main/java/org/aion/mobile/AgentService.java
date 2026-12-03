@@ -36,6 +36,7 @@ public class AgentService extends AccessibilityService {
     private TextRecognizer ocr;
     private long lastRead,missionUntil,lastCapture;
     private boolean reading, scanning;
+    static volatile String teamStatus="Equipos: esperando minimapa y barras de salud.";
     static volatile String visionStatus="OCR listo · YOLO sin modelo importado";
     static volatile String screenText="";
     private List<ScreenSemantics.Line> textLines=Collections.emptyList();
@@ -299,6 +300,14 @@ public class AgentService extends AccessibilityService {
         }
         TargetSafety.sanitize(controls,width);
         mapTracker.stabilize(controls,now);
+        int redTowers=0,redBars=0;
+        for(MatchPolicy.Control c:controls){
+            if(c.label().equals("MAP_ENEMY_STRUCTURE"))redTowers++;
+            if(TargetSafety.visibleHostile(c,controls,width))redBars++;
+        }
+        MatchPolicy.Control mapSelf=MatchPolicy.get(controls,"MAP_SELF");
+        teamStatus="Rivales visibles: "+redBars+" · Torres enemigas (mapa): "+redTowers
+            +" · Círculo verde: "+(mapSelf==null?"sin posición confirmada":(mapSelf.x()/10)+"%, "+(mapSelf.y()/10)+"%");
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
         learner.tactics.timing.observe(controls,state,now);
