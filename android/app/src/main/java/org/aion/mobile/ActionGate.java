@@ -65,7 +65,7 @@ final class ActionGate {
             if(s.targetId()<0&&s.enemy()!=null&&!a.startsWith("tower/")&&!a.startsWith("siege/")){
                 // Basic attacks use the game's target selection; ambiguous identity
                 // is not a reason for paralysis if a fresh hostile bar is in range.
-                if(!a.equals("attack")||s.distance()>.105||!TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth()))return false;
+                if(!a.equals("attack")||s.distance()>TargetSafety.basicReach(controls,s)||!TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth()))return false;
             }
             return TargetSafety.mayAttack(controls,s);
         }

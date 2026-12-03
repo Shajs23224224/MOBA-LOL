@@ -87,15 +87,19 @@ final class SiegePlanner {
         if(c.label().equals("MAP_ENEMY_STRUCTURE"))return towers.stream().anyMatch(k->d(c,k.marker)<50&&now-k.seen<=10000);
         return false;
     }
-    private Control nearbyRival(List<Control> controls,Control self,long now){
+    private Control huntRival(List<Control> controls,Control self,long now){
         Control nearest=null;
-        double radius=360;
+        double bestCost=Double.POSITIVE_INFINITY;
+        boolean hunting=objective!=null&&objective.label().equals("MAP_ENEMY_HERO");
         for(Control marker:controls){
             if(!marker.label().equals("MAP_ENEMY_HERO"))continue;
             double distance=d(self,marker);
-            if(distance>=radius||core!=null&&d(core,marker)<120)continue;
+            if(core!=null&&d(core,marker)<120)continue;
+            // Retain the current trail when similarly distant rivals trade places.
+            double cost=distance-(hunting&&d(objective,marker)<85?70:0);
+            if(cost>=bestCost)continue;
             boolean protectedByTower=towers.stream().anyMatch(t->now-t.seen<=10000&&d(t.marker,marker)<120);
-            if(!protectedByTower){nearest=marker;radius=distance;}
+            if(!protectedByTower){nearest=marker;bestCost=cost;}
         }
         return nearest;
     }
@@ -186,7 +190,7 @@ final class SiegePlanner {
             else {status="Recuperar minimapa · avanzar hacia zona roja";return walk(stick,s,axis.x(),axis.y(),320);}
         }
         boolean cover=tower.safeCover();
-        Control rival=nearbyRival(controls,self,now);
+        Control rival=tower.dangerous()?null:huntRival(controls,self,now);
         if(rival!=null||objective!=null&&objective.label().equals("MAP_ENEMY_HERO")||objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
             Control next=rival!=null?rival:chooseObjective(controls,self,now);
             if(next==null)return null;

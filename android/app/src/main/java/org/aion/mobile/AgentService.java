@@ -259,7 +259,7 @@ public class AgentService extends AccessibilityService {
             .putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();
         learner.forceCheckpoint=()->{if(saveTactical!=null)saveTactical.run();saveBrain();};
         learner.checkpoint=()->{if(learner.neuralUpdates%16==0){saveTactical.run();saveBrain();}};
-        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures="samsung".equalsIgnoreCase(Build.MANUFACTURER);balance.reset();
+        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         targetTracker.reset();mapTracker.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
@@ -340,7 +340,14 @@ public class AgentService extends AccessibilityService {
         }
         boolean gameplay=lobby.gameplay(controls);
         if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
-        if(gameplay&&Build.VERSION.SDK_INT>=30&&now-lastCapture>=650){releaseStick();report("Imagen antigua · recapturando");later(40);return;}
+        if(gameplay&&Build.VERSION.SDK_INT>=30&&now-lastCapture>=650){
+            if(held!=null&&!awaitingFreshFrame){
+                long grace=950-(now-lastCapture);
+                if(grace<=0)releaseStick();
+                else {awaitingFreshFrame=true;ui.postDelayed(expireHeldStick,grace);}
+            }
+            report("Actualizando imagen de partida");later(40);return;
+        }
         TargetSafety.sanitize(controls,width);
         mapTracker.stabilize(controls,now);
         learner.structures.fuse(controls,width,now);
@@ -641,7 +648,11 @@ public class AgentService extends AccessibilityService {
     private GestureDescription.StrokeDescription held;
     private float originX,originY,endX,endY;
     private final MotorIntent motor=new MotorIntent();
+    private final Runnable expireHeldStick=this::releaseStick;
+    private boolean awaitingFreshFrame;
     private void releaseStick(){
+        ui.removeCallbacks(expireHeldStick);
+        awaitingFreshFrame=false;
         motor.reset();
         if(held==null)return;
         Path still=new Path();still.moveTo(endX,endY);
@@ -659,6 +670,8 @@ public class AgentService extends AccessibilityService {
     }
     private void act(OnlinePolicy.Choice choice){if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}if(learner!=null&&MatchPolicy.inMatch(choice.before().stage()))learner.brain.performance.latency(SystemClock.uptimeMillis()-lastCapture);try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
     private void sendAction(OnlinePolicy.Choice choice){
+        ui.removeCallbacks(expireHeldStick);
+        awaitingFreshFrame=false;
         MatchPolicy.Move m=choice.move();
         if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}
         final int session=generation;

@@ -20,6 +20,11 @@ final class SiegeReasoningProbe {
         check(intercept!=null&&intercept.move().dx()<-.8,"new nearby rival interrupts cached tower route");
         check(!TargetSafety.mayAttack(contact,s),"map contact only steers");
         check(plan.plan(f,s,tower,1300).move().dx()>0,"lost contact resumes advance");
+        var distant=map(200,700,true);
+        distant.add(new Control("MAP_ENEMY_HERO",150,200));
+        var hunt=plan.plan(distant,s,tower,1400);
+        check(hunt!=null&&hunt.move().dy()<-.9&&hunt.move().dx()<0,"distant exposed rival takes priority over tower");
+        check(!TargetSafety.mayAttack(distant,s),"distant marker never authorizes attack");
         var axis=MapOrientation.infer(f);check(axis!=null&&axis.x()>.6&&axis.y()<-.6,"core-to-core orientation");
         f=map(410,490,true);s=OnlinePolicy.State.from(f,1000);tower.observe(f,s,3000);plan.observe(f,s,3000);
         var wait=plan.plan(f,s,tower,3000);check(wait!=null&&plan.status().contains("oleada"),"waiting still patrols");

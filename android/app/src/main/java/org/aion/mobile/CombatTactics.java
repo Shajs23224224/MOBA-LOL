@@ -92,7 +92,7 @@ final class CombatTactics {
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
         Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
         if(preferred!=null&&TargetSafety.offensive(preferred)&&ready(preferred.arm(),now))return timing.aim(preferred);
-        double reach=s.targetId()<0?.105:.16;
+        double reach=TargetSafety.basicReach(controls,s);
         if(attack!=null&&s.distance()<=reach&&ready("attack",now))
             return new OnlinePolicy.Choice(new Move("Iniciar ataque",attack,0,0,80),"attack",s);
         if(stick!=null&&s.distance()>reach){

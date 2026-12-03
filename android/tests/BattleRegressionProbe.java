@@ -28,7 +28,9 @@ final class BattleRegressionProbe {
         var player=get(c,"PLAYER");
         uncertain.add(new Control("ENEMY",player.x()+205,player.y(),20));
         var middle=OnlinePolicy.State.from(uncertain,1536).tracked(-1);
-        check(t.engage(null,uncertain,middle,3000).move().dx()>.9,"close the gap when identity is ambiguous");
+        var basic=t.engage(null,uncertain,middle,3000);
+        check(basic.arm().equals("attack")&&new ActionGate().permit(basic,uncertain,middle,3000,false,false),"visible hostile bar permits basic despite ambiguous identity");
+        check(TargetSafety.basicReach(c,middle)<middle.distance(),"unobserved bar cannot extend basic range");
         int[] segmented=new int[768*346];Arrays.fill(segmented,0xff688b58);
         rect(segmented,768,570,115,614,120,0xff181818);
         for(int x=571;x<=610;x+=7)rect(segmented,768,x,116,x+4,119,0xffe93636);

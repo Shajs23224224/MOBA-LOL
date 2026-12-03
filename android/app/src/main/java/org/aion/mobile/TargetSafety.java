@@ -27,6 +27,13 @@ final class TargetSafety {
         for(Control c:controls)if(!c.label().startsWith("MAP_")&&ally(c.label()))allies.add(c);
         controls.removeIf(c->!c.label().startsWith("MAP_")&&explicitEnemy(c.label())&&allies.stream().anyMatch(a->conflict(a,c,width)));
     }
+    static double basicReach(List<Control> controls,OnlinePolicy.State state){
+        Control rival=state.enemy();
+        if(state.targetId()>=0)return .16;
+        boolean visibleBar=rival!=null&&rival.barWidth()>0&&controls.contains(rival)
+            &&visibleHostile(rival,controls,state.screenWidth());
+        return visibleBar?.16:.105;
+    }
     static boolean mayAttack(List<Control> controls,OnlinePolicy.State s){
         if(s.player()==null)return false;
         for(Control c:controls)if(visibleHostile(c,controls,s.screenWidth())
