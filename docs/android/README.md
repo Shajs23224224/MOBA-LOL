@@ -28,3 +28,6 @@ Las 858 estructuras y 52.789.247.311 parámetros lógicos se mantienen. No son s
 ## Actualización 0.10.0
 
 La versión posterior agrega un laboratorio de aprendizaje local independiente y una configuración de GitHub Actions. Véase [informe Fase 10](phase10/README.md) para el estado actual; las cifras y pasos anteriores corresponden a 0.9.1.
+
+## 0.43.2 — continuous joystick intent
+A joystick decision persists across observation/decision cycles and is renewed by the policy, not ended by a fixed movement timer. During a compatible basic attack, first skill or purchase/upgrade the native continued joystick stroke and a second touch can run concurrently; the policy may stop or change direction at any observation. A brief absence of a new action can be bridged only when a fresh HUD, a positive terrain corridor and tower/combat checks permit the previous direction. Close-range overshoot, outward edge movement, blocked terrain, low HP, danger, recall, dash, ultimate, stale screenshots and loss of focus are stop/replan conditions. Devices that reject Android continued strokes use concurrent two-finger finite gestures where possible; that fallback cannot guarantee an uninterrupted physical contact. JVM tests verify the persistent intent and stop/replan conditions, not actual device touch delivery.

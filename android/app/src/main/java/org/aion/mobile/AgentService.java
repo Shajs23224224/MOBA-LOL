@@ -33,7 +33,7 @@ public class AgentService extends AccessibilityService {
         long id=operations.begin();int session=generation;
         ui.postDelayed(()->{
             if(session!=generation||!operations.finish(id)||target.isEmpty())return;
-            if(name.equals("gesto")){compatibleGestures=true;failedGesture(session);}
+            if(name.equals("gesto")){releaseStick();compatibleGestures=true;failedGesture(session);}
             else {releaseStick();report("Recuperando ciclo: "+name+" sin respuesta");later(120);}
         },timeout);
         return id;
@@ -400,24 +400,24 @@ public class AgentService extends AccessibilityService {
         recallWatchUntil=0;
         // Emergency decisions precede combo planning; no curiosity or upgrades can override a dodge.
         var evasion=learner.dodge.choose(controls,state,now,learner.dyrroth,learner.towers);
-        if(evasion!=null&&now-lastCapture<650&&learner.gate.permit(evasion,controls,state,now,learner.dyrroth.active(),evasion.arm().equals("skill2dodge"))){act(evasion);return;}
+        if(evasion!=null&&now-lastCapture<650&&learner.gate.permit(evasion,controls,state,now,learner.dyrroth.active(),evasion.arm().equals("skill2dodge"))){act(evasion,controls,now);return;}
         if(learner.dodge.urgent()){
             var escape=learner.towers.guard(null,controls,state,now);
-            if(escape!=null&&escape.arm().equals("tower/retreat")&&learner.gate.permit(escape,controls,state,now,learner.dyrroth.active(),false)){act(escape);return;}
+            if(escape!=null&&escape.arm().equals("tower/retreat")&&learner.gate.permit(escape,controls,state,now,learner.dyrroth.active(),false)){act(escape,controls,now);return;}
             releaseStick();later(90);return;
         }
         // Execute a ready first hit before model search consumes the frame budget.
         if(!learner.dyrroth.waiting(now)&&!learner.towers.dangerous()){
             var opening=learner.tactics.openingAttack(controls,state,now);
             if(opening!=null&&learner.gate.permit(opening,controls,state,now,learner.dyrroth.active(),false)){
-                act(opening);return;
+                act(opening,controls,now);return;
             }
         }
         MatchPolicy.Move baseline=policy.decide(controls,now);
         if(baseline==null&&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
             var departure=navigation.leaveSpawn(controls,state,learner.towers);
             if(departure!=null&&learner.gate.permit(departure,controls,state,now,learner.dyrroth.active(),false)){
-                act(departure);return;
+                act(departure,controls,now);return;
             }
         }
         // The Dyrroth planner already evaluates predictive combat candidates. Avoid a duplicate search.
@@ -442,7 +442,11 @@ public class AgentService extends AccessibilityService {
             if(choice==null&&learner.dyrroth.waiting(now)&&!learner.tactics.retreat(now)){
                 // A pending skill must not stop pursuit when the opponent leaves melee range.
                 if(state.enemy()!=null&&state.distance()>.15)choice=learner.tactics.engage(null,controls,state,now);
-                else if(state.enemy()!=null){releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
+                else if(state.enemy()!=null){
+                    var hold=continueMovement(controls,state,now);
+                    if(hold!=null){act(hold,controls,now);return;}
+                    releaseStick();report("Dyrroth · verificando efecto");later(90);return;
+                }
             }
         }
         // Once the rival is in sight, ordinary travel yields to closing distance or a ready basic.
@@ -481,7 +485,7 @@ public class AgentService extends AccessibilityService {
             if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false))choice=null;
         }
         var travel=learner.gate.travel(choice,controls,state,now,learner.dyrroth,learner.towers,learner.dodge.urgent()||learner.tactics.threatened(now));
-        if(travel!=null&&now-lastCapture<650&&learner.gate.permit(travel,controls,state,now,learner.dyrroth.active(),true)){act(travel);return;}
+        if(travel!=null&&now-lastCapture<650&&learner.gate.permit(travel,controls,state,now,learner.dyrroth.active(),true)){act(travel,controls,now);return;}
         // A late OCR/model result must not dispatch an offensive touch against a stale frame.
         if(choice!=null&&TargetSafety.offensive(choice)&&now-lastCapture>=650)choice=null;
         if(choice==null&&state.enemy()==null&&!learner.tactics.retreat(now)){
@@ -491,7 +495,9 @@ public class AgentService extends AccessibilityService {
             choice=learner.towers.guard(choice,controls,state,now);
             if(choice!=null&&(TargetSafety.offensive(choice)||!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false)))choice=null;
         }
-        if(choice!=null){act(choice);return;}
+        if(choice!=null){act(choice,controls,now);return;}
+        var continuation=continueMovement(controls,state,now);
+        if(continuation!=null){act(continuation,controls,now);return;}
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
         detected+=" · ataque "+(MatchPolicy.get(controls,"ATTACK")==null?"no":"sí");
@@ -667,6 +673,20 @@ public class AgentService extends AccessibilityService {
             },ui)&&done(operation,session))failedGesture(session);
         }catch(RuntimeException err){if(done(operation,session))failedGesture(session);}
     }
+    private boolean retainSafe(long now){
+        return learner!=null&&now-lastCapture<650&&!learner.dodge.urgent()
+            &&!learner.tactics.retreat(now)&&!learner.towers.dangerous()
+            &&learner.towers.safeDirection(motor.headingX(),motor.headingY(),false);
+    }
+    private OnlinePolicy.Choice continueMovement(List<MatchPolicy.Control> controls,OnlinePolicy.State state,long now){
+        if(!retainSafe(now)||learner.tactics.threatened(now))return null;
+        var next=motor.continueChoice(controls,state,true);
+        if(next==null)return null;
+        next=navigation.steer(next,controls,state,learner.towers);
+        next=learner.towers.guard(next,controls,state,now);
+        return next!=null&&next.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK")
+            &&learner.gate.permit(next,controls,state,now,learner.dyrroth.active(),false)?next:null;
+    }
     private GestureDescription.StrokeDescription held;
     private float originX,originY,endX,endY;
     private final MotorIntent motor=new MotorIntent();
@@ -680,18 +700,19 @@ public class AgentService extends AccessibilityService {
         Path still=new Path();still.moveTo(endX,endY);
         try{var end=held.continueStroke(still,0,1,false);dispatchGesture(new GestureDescription.Builder().addStroke(end).build(),null,ui);}catch(RuntimeException ignored){}finally{held=null;}
     }
-    private void finished(OnlinePolicy.Choice choice,int session,boolean stick){
+    private void finished(OnlinePolicy.Choice choice,int session,boolean stick,boolean carried){
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
-        gestureFailures=0;try{if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);navigation.completed(m);learner.completed(choice,now);targetTracker.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);explorer.completed(choice);balance.completed(choice);}catch(RuntimeException err){report("Recuperando seguimiento: "+err.getClass().getSimpleName());}
+        gestureFailures=0;try{if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);navigation.completed(carried?new MatchPolicy.Move("Movimiento concurrente",new MatchPolicy.Control("JOYSTICK",Math.round(originX),Math.round(originY)),motor.headingX(),motor.headingY(),m.duration()):m);learner.completed(choice,now);targetTracker.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);explorer.completed(choice);balance.completed(choice);}catch(RuntimeException err){report("Recuperando seguimiento: "+err.getClass().getSimpleName());}
+        if(held!=null){ui.removeCallbacks(expireHeldStick);ui.postDelayed(expireHeldStick,Math.max(1,1500-(now-lastCapture)));}
         boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
         later(m.name().equals("Regresar a base")?650:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
         if(session==generation){operations.cancel();held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null){learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);learner.brain.performance.failed();}report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(750,120L*(1L<<Math.min(3,gestureFailures))));}
     }
-    private void act(OnlinePolicy.Choice choice){if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}if(learner!=null&&MatchPolicy.inMatch(choice.before().stage()))learner.brain.performance.latency(SystemClock.uptimeMillis()-lastCapture);try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
-    private void sendAction(OnlinePolicy.Choice choice){
+    private void act(OnlinePolicy.Choice choice,List<MatchPolicy.Control> controls,long now){now=SystemClock.uptimeMillis();if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}if(learner!=null&&MatchPolicy.inMatch(choice.before().stage()))learner.brain.performance.latency(SystemClock.uptimeMillis()-lastCapture);try{sendAction(choice,controls,now);}catch(RuntimeException e){failedGesture(generation);}}
+    private void sendAction(OnlinePolicy.Choice choice,List<MatchPolicy.Control> controls,long now){
         ui.removeCallbacks(expireHeldStick);
         awaitingFreshFrame=false;
         MatchPolicy.Move m=choice.move();
@@ -704,6 +725,7 @@ public class AgentService extends AccessibilityService {
         GestureDescription.Builder builder=new GestureDescription.Builder();
         Path path=new Path();
         int holdMs=0;
+        final boolean carry=!stick&&motor.keepFor(choice,controls,retainSafe(now));
         OnlinePolicy.Choice actual=choice;
         if(stick){
             if(held==null){originX=x;originY=y;endX=x;endY=y;if(!compatibleGestures)motor.reset();}
@@ -729,28 +751,51 @@ public class AgentService extends AccessibilityService {
                 held=held==null?new GestureDescription.StrokeDescription(path,0,slideMs,true):held.continueStroke(path,0,slideMs,true);builder.addStroke(held);
             }
         }else{
-            if(held!=null){
-                Path end=new Path();end.moveTo(endX,endY);
-                builder.addStroke(held.continueStroke(end,0,1,false));held=null;motor.reset();
+            long tapStart=2;
+            if(carry&&held!=null){
+                // Continue the SAME joystick contact for the entire simultaneous tap.
+                Path steady=new Path();steady.moveTo(endX,endY);
+                held=held.continueStroke(steady,0,m.duration()+tapStart,true);
+                builder.addStroke(held);
+            }else if(carry&&compatibleGestures){
+                // Drivers that reject continuations still get a concurrent two-finger
+                // gesture. This mode is explicitly not a physically continuous pointer.
+                var anchor=MatchPolicy.get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
+                originX=anchor.x();originY=anchor.y();
+                float stickRadius=Math.min(sw,sh)*.12f;
+                endX=Math.max(1,Math.min(sw-2,originX+motor.headingX()*stickRadius));
+                endY=Math.max(1,Math.min(sh-2,originY+motor.headingY()*stickRadius));
+                Path moving=new Path();moving.moveTo(originX,originY);moving.lineTo(endX,endY);
+                tapStart=65;
+                int duration=Math.max(180,m.duration()+(int)tapStart);
+                for(float[] point:MotorIntent.holdTail(endX,endY,endX-originX,endY-originY,duration))
+                    moving.lineTo(Math.max(1,Math.min(sw-2,point[0])),Math.max(1,Math.min(sh-2,point[1])));
+                builder.addStroke(new GestureDescription.StrokeDescription(moving,0,duration,false));
+            }else{
+                if(held!=null){
+                    Path end=new Path();end.moveTo(endX,endY);
+                    builder.addStroke(held.continueStroke(end,0,1,false));held=null;
+                }
+                motor.reset();
             }
             path.moveTo(x,y);
             if(m.dx()!=0 || m.dy()!=0)path.lineTo(Math.max(1,Math.min(sw-2,x+m.dx()*radius)),Math.max(1,Math.min(sh-2,y+m.dy()*radius)));
-            builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
+            builder.addStroke(new GestureDescription.StrokeDescription(path,tapStart,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
+        report(m.name()+" · joystick "+(stick||carry?(compatibleGestures?"compatible":"sostenido"):"liberado")+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;final OnlinePolicy.Choice executed=actual;
         final long operation=watch("gesto",executed.move().duration()+1200L);
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation||!operations.current(operation))return;
-                if(!stick||remaining==0){if(done(operation,session))finished(executed,session,stick);return;}
+                if(!stick||remaining==0){if(done(operation,session))finished(executed,session,stick,carry);return;}
                 if(!focused()){stop("Cliente fuera de foco.");return;}
                 if(held==null){failedGesture(session);return;}
                 Path still=new Path();still.moveTo(endX,endY);
                 GestureDescription stay;try{var finalStroke=held.continueStroke(still,0,remaining,true);held=finalStroke;stay=new GestureDescription.Builder().addStroke(finalStroke).build();}catch(RuntimeException err){failedGesture(session);return;}
                 if(!dispatchGesture(stay,new GestureResultCallback(){
-                    @Override public void onCompleted(GestureDescription g){if(done(operation,session))finished(executed,session,true);}
+                    @Override public void onCompleted(GestureDescription g){if(done(operation,session))finished(executed,session,true,false);}
                     @Override public void onCancelled(GestureDescription cancelled){if(done(operation,session))failedGesture(session);}
                 },ui))failedGesture(session);
             }

@@ -1,5 +1,8 @@
 package org.aion.mobile;
 
+import java.util.List;
+import static org.aion.mobile.MatchPolicy.*;
+
 /** Pure controller: stable analog displacement and explicit continuous-contact duration. */
 final class MotorIntent {
     record Command(float x,float y,int durationMs){}
@@ -36,6 +39,57 @@ final class MotorIntent {
         for(int i=0;i<count;i++){float sign=i%2==0?1:-1;tail[i][0]=x+px*sign;tail[i][1]=y+py*sign;}
         tail[count][0]=x;tail[count][1]=y;
         return tail;
+    }
+    boolean moving(){return active&&Math.hypot(x,y)>.15;}
+    float headingX(){return x;}
+    float headingY(){return y;}
+
+    /** A movement decision stays active across observation and brief secondary actions.
+     * Every renewal requires live HUD/terrain and the current tactical safety veto.
+     * A segment duration is a feedback interval, not a request to lift the finger. */
+    boolean canContinue(List<Control> controls,OnlinePolicy.State s,boolean safe,boolean requireTerrain){
+        if(!moving()||!safe||!inMatch(s.stage())||s.player()==null
+                ||get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK")==null)return false;
+        Control hp=get(controls,"HUD/HP_PERCENT");
+        if(hp!=null&&hp.barWidth()<=22)return false;
+        Control map=get(controls,"MAP_SELF");
+        double[] inward=Navigation.inward(map);
+        if(Math.hypot(inward[0],inward[1])>.5&&x*inward[0]+y*inward[1]<-.05)return false;
+        double bestAlignment=-1;int pathScore=0;
+        for(Control c:controls)if(c.label().startsWith("PATH/")){
+            double alignment=(c.x()*x+c.y()*y)/(1000*Math.hypot(x,y));
+            if(alignment>bestAlignment){bestAlignment=alignment;pathScore=c.barWidth();}
+        }
+        if(bestAlignment>=.80&&pathScore<-15)return false;
+        return !requireTerrain||bestAlignment>=.80&&pathScore>=10;
+    }
+    private boolean combatHeading(OnlinePolicy.State s,Control enemy){
+        if(enemy==null)return true;
+        double dx=enemy.x()-s.player().x(),dy=enemy.y()-s.player().y(),n=Math.hypot(dx,dy);
+        if(n<1)return false;
+        double distance=n/s.screenWidth(),dot=(x*dx+y*dy)/(Math.hypot(x,y)*n);
+        // Keep pursuit while entering range, or a lateral/orbiting move while trading.
+        // Stop advancing at point blank and do not walk out of effective range.
+        return !(distance<.065&&dot>.30)&&!(distance>.10&&dot<-.35);
+    }
+    boolean keepFor(OnlinePolicy.Choice choice,List<Control> controls,boolean safe){
+        var s=choice.before();
+        if(!canContinue(controls,s,safe,false))return false;
+        String arm=choice.arm();
+        if(arm.equals("upgrade")||choice.move().name().equals("Compra recomendada"))
+            return combatHeading(s,s.enemy());
+        if(arm.equals("attack")||arm.equals("skill1")){
+            return s.enemy()!=null&&TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth())
+                &&combatHeading(s,s.enemy());
+        }
+        // A dash, ultimate, recall, tower attack or unknown action can change
+        // the position or require a stationary cast; never blindly carry it.
+        return false;
+    }
+    OnlinePolicy.Choice continueChoice(List<Control> controls,OnlinePolicy.State s,boolean safe){
+        if(!canContinue(controls,s,safe,true)||!combatHeading(s,s.enemy()))return null;
+        Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
+        return new OnlinePolicy.Choice(new Move("Mantener desplazamiento decidido",stick,x,y,460),"nav/continue",s);
     }
     void reset(){active=false;x=y=0;}
 }

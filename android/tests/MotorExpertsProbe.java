@@ -1,5 +1,6 @@
 package org.aion.mobile;
 import java.util.List;
+import java.util.ArrayList;
 import static org.aion.mobile.MatchPolicy.*;
 final class MotorExpertsProbe {
     static void check(boolean v){if(!v)throw new AssertionError();}
@@ -14,6 +15,41 @@ final class MotorExpertsProbe {
         motor.reset();check(motor.command(-1,0,90,false).durationMs()==320);
         var state=OnlinePolicy.State.from(OnlinePolicyProbe.fight(30,28),1000);
         var c=new OnlinePolicy.Choice(new Move("Ataque",new Control("ATTACK",850,400),0,0,80),"attack",state);
+        var moving=new MotorIntent();
+        moving.command(1,0,510,false);
+        var live=new ArrayList<>(List.of(new Control("PLAYER",400,200,30),new Control("ENEMY",530,200,30),
+            new Control("ATTACK",850,400),new Control("JOYSTICK",100,400),new Control("HUD/HP_PERCENT",400,200,85),
+            new Control("MAP_SELF",500,500),new Control("PATH/0",1000,0,40)));
+        var movingState=OnlinePolicy.State.from(live,1000);
+        var attack=new OnlinePolicy.Choice(new Move("Ataque",get(live,"ATTACK"),0,0,80),"attack",movingState);
+        // The same directional intent survives arbitrarily many fresh decisions, including attacks.
+        for(int frame=0;frame<120;frame++){
+            check(moving.keepFor(attack,live,true));
+            check(moving.continueChoice(live,movingState,true)!=null);
+        }
+        check(!moving.keepFor(attack,live,false)); // danger or stale image
+        live.set(1,new Control("ENEMY",435,200,30));
+        var near=OnlinePolicy.State.from(live,1000);
+        check(!moving.keepFor(new OnlinePolicy.Choice(attack.move(),"attack",near),live,true));
+        // A flank remains active at close range; no forced release after an attack.
+        moving.command(0,1,510,true);
+        check(moving.keepFor(new OnlinePolicy.Choice(attack.move(),"attack",near),live,true));
+        var recall=new OnlinePolicy.Choice(new Move("Regresar a base",new Control("RECALL",90,90),0,0,80),"fixed",near);
+        check(!moving.keepFor(recall,live,true));
+        var dash=new OnlinePolicy.Choice(new Move("Dash",new Control("SKILL 2",90,90),1,0,150),"skill2",near);
+        check(!moving.keepFor(dash,live,true));
+        moving.command(1,0,510,true);
+        live.set(6,new Control("PATH/0",1000,0,-50));
+        check(moving.continueChoice(live,movingState,true)==null);
+        live.set(6,new Control("PATH/0",1000,0,40));
+        live.set(5,new Control("MAP_SELF",920,500));
+        check(!moving.canContinue(live,movingState,true,true));
+        live.set(5,new Control("MAP_SELF",500,500));
+        live.set(4,new Control("HUD/HP_PERCENT",400,200,15));
+        check(!moving.canContinue(live,movingState,true,true));
+        moving.reset();
+        check(!moving.moving());
+        check(moving.continueChoice(live,movingState,true)==null);
         var model=new TacticalExperts();float initial=model.predict(c);
         for(int i=0;i<160;i++)model.train(c,.8);
         float after=model.predict(c);check(after>.65 && after>initial);
