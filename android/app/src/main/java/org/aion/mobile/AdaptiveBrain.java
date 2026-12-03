@@ -16,7 +16,7 @@ final class AdaptiveBrain {
     private record Provenance(OnlinePolicy.State before,String arm,boolean[] mask,int action,float log){}
     private Provenance proposed,executed;
     int decisions,searches;
-    private static final int MAGIC=0x41425232;
+    private static final int MAGIC=0x41425233;
     OnlinePolicy.Choice select(List<OnlinePolicy.Choice> choices,double[] scores){
         proposed=null;int best=0;
         for(int i=1;i<choices.size();i++)if(scores[i]>scores[best])best=i;
@@ -62,7 +62,8 @@ final class AdaptiveBrain {
             bonus[i]=confidence*(.32*visits[a]/64+.28*predicted.reward()+.4*trade+.25*council.score(s,a));
         }return bonus;
     }
-    static boolean supports(OnlinePolicy.Choice c){return CombatNetwork.supports(c)||c.arm().startsWith("move")&&c.before().player()!=null&&c.before().goal()!=null;}
+    static boolean movement(OnlinePolicy.Choice c){return c.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK")||c.arm().equals("skill2travel")||c.arm().equals("skill2dodge")||c.arm().equals("skill2escape");}
+    static boolean supports(OnlinePolicy.Choice c){return CombatNetwork.supports(c)||c.before().structure()!=null&&TargetSafety.offensive(c)&&c.arm().startsWith("tower/")||movement(c)&&c.before().player()!=null&&(c.before().goal()!=null||c.before().map()!=null);}
     void completed(OnlinePolicy.Choice c){
         executed=proposed!=null && proposed.before==c.before() && proposed.arm.equals(c.arm())?proposed:null;
         proposed=null;
@@ -92,7 +93,7 @@ final class AdaptiveBrain {
             actor.add(new ClippedActor.Sample(s,executed.mask,executed.action,executed.log,r,t));
         }
         executed=null;
-        float[] motor=ContinuousSAC.motor(c.move());boolean move=c.arm().startsWith("move");
+        float[] motor=ContinuousSAC.motor(c.move());boolean move=movement(c);
         if(move)sac.train(s,motor,r,t);
         float[] data=new float[2*LearnedDynamics.STATE+6];
         System.arraycopy(s,0,data,0,s.length);System.arraycopy(t,0,data,s.length,t.length);
@@ -132,10 +133,10 @@ final class AdaptiveBrain {
             var check=new DataInputStream(new ByteArrayInputStream(bytes,bytes.length-8,8));
             if(check.readLong()!=crc.getValue())return false;
             var in=new DataInputStream(new ByteArrayInputStream(bytes,0,bytes.length-8));
-            int format=in.readInt();boolean legacy=format==0x41425231;if(format!=MAGIC&&!legacy)return false;
+            int format=in.readInt();boolean legacy=format==0x41425231;boolean old=legacy||format==0x41425232;if(format!=MAGIC&&!old)return false;
             var d=new LearnedDynamics();var p=new ClippedActor();var sc=new ContinuousSAC();var co=new RoleCouncil();
-            if(legacy)ModelCapacity.readWidened(in,d.w,LearnedDynamics.INPUT,24,LearnedDynamics.HIDDEN,LearnedDynamics.OUTPUT);else read(in,d.w);for(int i=0;i<d.counts.length;i++){d.counts[i]=in.readInt();if(d.counts[i]<0||d.counts[i]>1000000)return false;}
-            if(legacy){ModelCapacity.readRows(in,p.actor,ClippedActor.K,11,ClippedActor.D);ModelCapacity.readRows(in,p.critic,1,11,ClippedActor.D);}else{read(in,p.actor);read(in,p.critic);}p.batches=in.readInt();if(p.batches<0)return false;
+            if(old)ModelCapacity.readExpanded(in,d.w,18,LearnedDynamics.INPUT,legacy?24:48,LearnedDynamics.HIDDEN,LearnedDynamics.OUTPUT);else read(in,d.w);for(int i=0;i<(old?8:d.counts.length);i++){d.counts[i]=in.readInt();if(d.counts[i]<0||d.counts[i]>1000000)return false;}
+            if(old){ModelCapacity.readRows(in,p.actor,8,legacy?11:ClippedActor.D,ClippedActor.D);if(legacy)ModelCapacity.readRows(in,p.critic,1,11,ClippedActor.D);else read(in,p.critic);}else{read(in,p.actor);read(in,p.critic);}p.batches=in.readInt();if(p.batches<0)return false;
             if(legacy){ModelCapacity.readRows(in,sc.actor,ContinuousSAC.A*2,11,ContinuousSAC.D);for(float[] w:new float[][]{sc.q1,sc.q2,sc.t1,sc.t2})ModelCapacity.readWidened(in,w,ContinuousSAC.IN,16,ContinuousSAC.H,1);}else{read(in,sc.actor);read(in,sc.q1);read(in,sc.q2);read(in,sc.t1);read(in,sc.t2);}sc.updates=in.readInt();if(sc.updates<0)return false;
             co.read(in,legacy);SessionMemory mem=SessionMemory.read(in,legacy);if(in.read()!=-1)return false;
             dynamics=d;actor=p;sac=sc;council=co;memory=mem;return true;

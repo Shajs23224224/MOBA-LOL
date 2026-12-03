@@ -13,15 +13,19 @@ final class TargetSafety {
         return c!=null&&c.label().matches("ENEMY (TURRET|TOWER|NEXUS|CORE|STRUCTURE)|TORRE ENEMIGA|NEXO ENEMIGO|NUCLEO ENEMIGO")&&visibleHostile(c,controls,w);
     }
     static boolean near(Control a,Control b,int width){return Math.abs(a.x()-b.x())<width*.025&&Math.abs(a.y()-b.y())<width*.017;}
+    static boolean conflict(Control a,Control b,int width){
+        if(turret(a.label())!=turret(b.label())&&(a.label().contains("MINION")||b.label().contains("MINION")||a.label().contains("HERO")||b.label().contains("HERO")))return false;
+        return near(a,b,width);
+    }
     static boolean visibleHostile(Control c,List<Control> controls,int width){
         if(c==null||c.label().startsWith("MAP_")||!explicitEnemy(c.label())||c.label().matches(".*(WALL|ROCK|OBSTACLE|OBSTACULO|MURO|ROCA).*"))return false;
-        for(Control a:controls)if(!a.label().startsWith("MAP_")&&ally(a.label())&&near(a,c,width))return false;
+        for(Control a:controls)if(!a.label().startsWith("MAP_")&&ally(a.label())&&conflict(a,c,width))return false;
         return true;
     }
     static void sanitize(List<Control> controls,int width){
         ArrayList<Control> allies=new ArrayList<>();
         for(Control c:controls)if(!c.label().startsWith("MAP_")&&ally(c.label()))allies.add(c);
-        controls.removeIf(c->!c.label().startsWith("MAP_")&&explicitEnemy(c.label())&&allies.stream().anyMatch(a->near(a,c,width)));
+        controls.removeIf(c->!c.label().startsWith("MAP_")&&explicitEnemy(c.label())&&allies.stream().anyMatch(a->conflict(a,c,width)));
     }
     static boolean mayAttack(List<Control> controls,OnlinePolicy.State s){
         if(s.player()==null)return false;

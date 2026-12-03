@@ -25,7 +25,7 @@ final class VisualLearning {
         }return x;
     }
     private static boolean conflicting(Control c,int label,List<Control> controls,List<YoloDecoder.Detection> detections,int w){
-        for(Control other:controls)if(other!=c&&label(other)>=0&&label(other)!=label&&TargetSafety.near(c,other,w))return true;
+        for(Control other:controls)if(other!=c&&label(other)>=0&&label(other)!=label&&TargetSafety.conflict(c,other,w))return true;
         for(var d:detections){
             if(d.confidence()<.75||!d.label().matches("(ally|enemy)_(hero|tower|minion)"))continue;
             if(c.x()<d.left()-w*.015||c.x()>d.right()+w*.015||c.y()<d.top()-w*.055||c.y()>d.bottom())continue;

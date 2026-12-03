@@ -8,6 +8,8 @@ import static org.aion.mobile.MatchPolicy.*;
 final class SiegePlanner {
     private final OnlinePolicy.Memory memory;
     private record Known(Control marker,long seen,int observations){}
+    private Float feedback;
+    Float takeFeedback(){Float r=feedback;feedback=null;return r;}
     private record Trial(Control start,Control target,Control waypoint,int lane,int hp,long time,float dx,float dy){}
     private final List<Known> towers=new ArrayList<>();
     private final long[] blockedUntil=new long[3];
@@ -33,6 +35,7 @@ final class SiegePlanner {
     private int lane(Control c){double v=lateral(c);return v<-185?0:v>185?2:1;}
     private void reset(){towers.clear();Arrays.fill(blockedUntil,0);core=alliedCore=objective=waypoint=goal=confirmedSelf=null;axis=null;trial=null;coreSeen=planAt=started=waitSince=lastPosition=axisSeen=0;stalled=steps=recovery=0;objectiveLane=1;previousCover=planConfirmed=false;hp=-1;status="Buscando objetivo";}
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
+        feedback=null;
         if(!inMatch(s.stage())){reset();return;}
         if(started==0)started=now;
         Control e=get(controls,"MAP_ENEMY_CORE"),a=get(controls,"MAP_ALLY_CORE"),self=get(controls,"MAP_SELF"),health=get(controls,"HUD/HP_PERCENT");
@@ -62,6 +65,7 @@ final class SiegePlanner {
                     double local=d(trial.start,trial.waypoint)-d(self,trial.waypoint);
                     double damage=trial.hp>=0&&newHp>=0?Math.max(0,trial.hp-newHp):0;
                     float r=clamp(.035*local+.018*progress-.035*damage-(delta<6?.45:0));
+                    feedback=r;
                     update(edgeKey(trial.start,trial.dx,trial.dy),r);
                     update(laneKey(trial.lane),r);
                     update(cellKey(trial.waypoint),r);

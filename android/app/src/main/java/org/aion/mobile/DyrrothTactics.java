@@ -14,6 +14,7 @@ final class DyrrothTactics {
     private final int[] sig={-1,-1,-1,-1};
     private record Trial(OnlinePolicy.Choice choice,String key,long time,int hp,int signature,double distance,int phase){}
     private Trial pending,firstDash;
+    private OnlinePolicy.State previousState;
     private long recastUntil,defenseUntil,windupUntil,lastBasic=-10000,lastOffense=-10000;
     private int proof,phase,basicParity,rage=-1,hp=-1,updates,confirmed;
     private int peakEnemy;private Control enemy,player;private long seen;
@@ -22,6 +23,7 @@ final class DyrrothTactics {
     private final IdentityHashMap<OnlinePolicy.Choice,String> keys=new IdentityHashMap<>();
     DyrrothTactics(OnlinePolicy.Memory memory){this.memory=memory;}
     boolean active(){return active;}
+    boolean waiting(long now){return casting(now)||active&&pending!=null&&slot(pending.choice.arm())>0&&phase!=2&&now-pending.time<(slot(pending.choice.arm())==3?1000:700);}
     boolean casting(long now){return active&&now<windupUntil;}
     String status(){return status;}
     private static int clamp(int v,int min,int max){return Math.max(min,Math.min(max,v));}
@@ -32,7 +34,7 @@ final class DyrrothTactics {
         return false;
     }
     private void reset(){
-        active=false;proof=phase=basicParity=peakEnemy=0;rage=hp=-1;pending=firstDash=null;recastUntil=defenseUntil=windupUntil=0;
+        previousState=null;active=false;proof=phase=basicParity=peakEnemy=0;rage=hp=-1;pending=firstDash=null;recastUntil=defenseUntil=windupUntil=0;
         Arrays.fill(castAt,-60000);Arrays.fill(dark,false);Arrays.fill(effectSeen,false);Arrays.fill(streak,0);Arrays.fill(buttons,null);Arrays.fill(sig,-1);
         enemy=player=null;seen=0;vx=vy=0;lastBasic=lastOffense=-10000;previous="start";keys.clear();
     }
@@ -55,17 +57,17 @@ final class DyrrothTactics {
         if(verifiedHero||observed>=2&&rage>=0)proof=Math.min(4,proof+1);else if(!active)proof=0;
         active=active||verifiedHero||proof>=2;
         if(!active){status="Perfil Dyrroth sin confirmar";return;}
-        boolean same=near(enemy,s.enemy(),s.screenWidth())&&near(player,s.player(),s.screenWidth());
+        boolean same=previousState!=null&&OnlinePolicy.sameTarget(previousState,s);
         if(same&&now>seen&&now-seen<=1400){
             double dt=(now-seen)/1000.,w=s.screenWidth();
             vx=Math.max(-.20,Math.min(.20,((s.enemy().x()-s.player().x())-(enemy.x()-player.x()))/w/dt));
             vy=Math.max(-.20,Math.min(.20,((s.enemy().y()-s.player().y())-(enemy.y()-player.y()))/w/dt));
             peakEnemy=Math.max(peakEnemy,s.enemy().barWidth());
         }else{vx=vy=0;peakEnemy=s.enemy()==null?0:s.enemy().barWidth();if(enemy!=null){phase=0;firstDash=null;defenseUntil=0;previous="start";}}
-        enemy=s.enemy();player=s.player();seen=now;
+        enemy=s.enemy();player=s.player();seen=now;previousState=s;
         if(firstDash!=null){
             Trial t=firstDash;long age=now-t.time;
-            boolean target=near(t.choice.before().enemy(),s.enemy(),s.screenWidth());
+            boolean target=OnlinePolicy.sameTarget(t.choice.before(),s);
             boolean changed=sig[2]>=0&&t.signature>=0&&Integer.bitCount(sig[2]^t.signature)>=2;
             boolean approach=target&&s.distance()>=0&&t.distance-s.distance()>.016;
             if(age>=120&&age<=3000&&target&&streak[2]>0&&(changed||approach)){
@@ -75,7 +77,7 @@ final class DyrrothTactics {
         if(phase==2&&now>recastUntil){phase=0;castAt[2]=now-700;dark[2]=false;}
         if(pending!=null){
             Trial t=pending;long age=now-t.time;
-            if(age>=180&&near(t.choice.before().enemy(),s.enemy(),s.screenWidth())&&t.choice.before().enemy().barWidth()>0&&s.enemy().barWidth()>0){
+            if(age>=180&&OnlinePolicy.sameTarget(t.choice.before(),s)&&t.choice.before().enemy().barWidth()>0&&s.enemy().barWidth()>0){
                 int damage=t.choice.before().enemy().barWidth()-s.enemy().barWidth();
                 int loss=t.hp>=0&&hp>=0?Math.max(0,t.hp-hp):0;
                 String arm=t.choice.arm();int slot=slot(arm);

@@ -12,7 +12,7 @@ final class DyrrothProbe {
         }return c;
     }
     static OnlinePolicy.Choice choose(DyrrothTactics d,CombatTactics g,CombatNetwork n,List<Control> c,long now){
-        var s=OnlinePolicy.State.from(c,1000);g.track(c,1000,now);g.timing.observe(c,s,now);d.observe(c,s,now,true);return d.choose(null,c,s,now,g,n);
+        var s=OnlinePolicy.State.from(c,1000).tracked(1);g.track(c,1000,now);g.timing.observe(c,s,now);d.observe(c,s,now,true);return d.choose(null,c,s,now,g,n);
     }
     public static void main(String[] args)throws Exception{
         var memory=new OnlinePolicyProbe.Memory();var d=new DyrrothTactics(memory);var g=new CombatTactics(memory);var n=new CombatNetwork();

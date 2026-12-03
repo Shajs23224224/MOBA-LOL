@@ -1,0 +1,11 @@
+# AION 0.38.0 — Audit fixes
+- Continuous joystick continuation on supported Android accessibility gestures; compatibility fallback remains available.
+- Asynchronous neural vision; no inference or training wait on the decision path. Time-limited cached context; stale gameplay frames reacquired.
+- Conservative temporal enemy identity; uncertain target swaps and occlusions do not generate combat rewards. Explicit KDA evidence can confirm a kill; unlabeled numbers cannot.
+- Verified minimap navigation, route feedback and eligible tower damage reach the neural world model. 16 distinct action families; previous 8 action IDs remain stable.
+- Allied minions no longer veto an explicitly recognized hostile structure. Conflicting tower identities still veto.
+- Core markers recognized as map evidence; isolated victory/defeat text cannot end a match; macro credit reflects the executed action.
+- Dyrroth animation/effect verification prevents generic offensive fallback during a pending cast.
+- Checkpoint migration from both previous brain layouts; adaptive weights, counts, replay, critic, council and SAC retained.
+- JVM regression suite plus Android CI compilation. No physical-device timing or competitive skill guarantee.
+- YOLO still requires separately supplied, compatible trained weights; the online visual classifier is separate from YOLO.

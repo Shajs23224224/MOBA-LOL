@@ -15,11 +15,11 @@ final class ClippedActor {
     }
     float[] probabilities(float[] s,boolean[] allowed){
         float[] p=new float[K];float max=-Float.MAX_VALUE;
-        for(int a=0;a<K;a++)if(allowed[a]){
+        for(int a=0;a<K;a++)if(a<allowed.length&&allowed[a]){
             for(int i=0;i<D;i++)p[a]+=actor[a*D+i]*feature(s,i);max=Math.max(max,p[a]);
         }
-        float total=0;for(int a=0;a<K;a++)if(allowed[a]){p[a]=(float)Math.exp(p[a]-max);total+=p[a];}
-        if(total>0)for(int a=0;a<K;a++)if(allowed[a])p[a]/=total;
+        float total=0;for(int a=0;a<K;a++)if(a<allowed.length&&allowed[a]){p[a]=(float)Math.exp(p[a]-max);total+=p[a];}
+        if(total>0)for(int a=0;a<K;a++)if(a<allowed.length&&allowed[a])p[a]/=total;
         return p;
     }
     void add(Sample x){batch.add(x);if(batch.size()>=24)update();}
@@ -36,7 +36,7 @@ final class ClippedActor {
             Sample t=batch.get(k);float[] p=probabilities(t.state,t.legal);
             double ratio=Math.exp(Math.log(Math.max(1e-8,p[t.action]))-t.oldLog);
             boolean clipped=(adv[k]>=0 && ratio>1.2)||(adv[k]<0 && ratio<.8);
-            if(!clipped)for(int a=0;a<K;a++)if(t.legal[a]){
+            if(!clipped)for(int a=0;a<K;a++)if(a<t.legal.length&&t.legal[a]){
                 float g=(float)(.007*ratio*adv[k]*((a==t.action?1:0)-p[a]));
                 for(int i=0;i<D;i++)actor[a*D+i]+=g*feature(t.state,i);
             }

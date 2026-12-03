@@ -72,7 +72,7 @@ final class LobbyPolicy {
         }return found;
     }
     private static boolean result(List<Control> c){
-        return has(c,END)||has(c,REPLAY)||words(c,"PUNTOS DE ASCENSO","PUNTOS DE PROTECCI","DE PROTECCI","REMONTADA EPICA","PUNTOS DE VICTORIA")
+        return has(c,END)&&(has(c,EXIT)||has(c,"HUD/LOBBY_BLUE","HUD/LOBBY_GOLD","COMPARTIR","SHARE")||words(c,"SUPERVIVENCIA","SURVIVAL","PUNTOS DE ASCENSO"))||has(c,REPLAY)||words(c,"PUNTOS DE ASCENSO","PUNTOS DE PROTECCI","DE PROTECCI","REMONTADA EPICA","PUNTOS DE VICTORIA")
             ||has(c,"COMPARTIR","SHARE")&&has(c,EXIT)
             ||words(c,"SUPERVIVENCIA","SURVIVAL")&&words(c,"DANO RECIBIDO","DAMAGE TAKEN","PELEA EN EQUIPO","TEAM FIGHT");
     }
@@ -103,7 +103,7 @@ final class LobbyPolicy {
         if(strongMenu(c))return false;
         boolean stick=has(c,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO"),atk=has(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
         boolean player=has(c,"PLAYER","JUGADOR");
-        boolean map=has(c,"MAP_ALLY_STRUCTURE")&&has(c,"MAP_ENEMY_STRUCTURE");
+        boolean map=has(c,"MAP_ALLY_STRUCTURE","MAP_ALLY_CORE")&&has(c,"MAP_ENEMY_STRUCTURE","MAP_ENEMY_CORE");
         boolean world=(stick||atk)&&map;
         // A loading/selection screen can look like combat to the HUD detector.
         if(phase==Phase.DRAFT||phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.QUEUE||phase==Phase.RESULTS)

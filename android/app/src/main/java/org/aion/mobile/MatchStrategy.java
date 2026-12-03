@@ -145,6 +145,7 @@ final class MatchStrategy {
     }
     void completed(OnlinePolicy.Choice c){
         if(active==null || !inMatch(c.before().stage()) || c.arm().equals("fixed"))return;
+        if(!c.arm().equals("macro/"+active)&&!(active==Goal.COMBATIR&&c.before().enemy()!=null&&(TargetSafety.offensive(c)||c.arm().startsWith("move"))))return;
         steps++;
         if(!credited){matchVisits.merge(key,1,Integer::sum);credited=true;}
     }

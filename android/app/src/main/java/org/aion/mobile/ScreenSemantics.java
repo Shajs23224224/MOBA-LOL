@@ -25,6 +25,10 @@ final class ScreenSemantics {
             if(s.matches("VIDA BAJA|LOW HEALTH|LOW HP|HP CRITICO"))out.add(new Control("LOW HEALTH",x,y));
             if(yy<.23&&xx>.73&&s.matches("COMPRAR RECOMENDADO|BUY RECOMMENDED|COMPRAR EQUIPO|BUY EQUIPMENT"))
                 out.add(new Control("BUY RECOMMENDED",x,y));
+            if(yy<.12&&xx>.68){
+                Matcher kda=Pattern.compile("^KDA[: ]+([0-9]{1,2})\\s*/\\s*[0-9]{1,2}\\s*/\\s*[0-9]{1,2}$").matcher(s);
+                if(kda.matches())out.add(new Control("HUD/KILLS",x,y,Integer.parseInt(kda.group(1))));
+            }
             if(yy<.30){
                 Matcher gold=Pattern.compile("^[\\$]\\s*([0-9]{1,6})$").matcher(s);
                 if(gold.matches())out.add(new Control("HUD/GOLD",x,y,Integer.parseInt(gold.group(1))));

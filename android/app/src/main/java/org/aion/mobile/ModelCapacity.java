@@ -2,6 +2,11 @@ package org.aion.mobile;
 import java.io.*;
 final class ModelCapacity {
     private ModelCapacity(){}
+    static void readExpanded(DataInputStream in,float[] target,int oldIn,int inputs,int oldHidden,int hidden,int outputs)throws IOException{
+        java.util.Arrays.fill(target,0);
+        for(int j=0;j<oldHidden;j++){int base=j*(inputs+1);for(int i=0;i<oldIn;i++)target[base+i]=AdaptiveBrain.readWeight(in);target[base+inputs]=AdaptiveBrain.readWeight(in);}
+        for(int k=0;k<outputs;k++){int base=(inputs+1)*hidden+k*(hidden+1);for(int j=0;j<oldHidden;j++)target[base+j]=AdaptiveBrain.readWeight(in);target[base+hidden]=AdaptiveBrain.readWeight(in);}
+    }
     static void readWidened(DataInputStream in,float[] target,int inputs,int oldHidden,int hidden,int outputs)throws IOException{
         float[] old=new float[(inputs+1)*oldHidden+(oldHidden+1)*outputs];
         AdaptiveBrain.read(in,old);widen(old,target,inputs,oldHidden,hidden,outputs);

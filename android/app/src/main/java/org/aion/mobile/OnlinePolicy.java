@@ -10,7 +10,9 @@ final class OnlinePolicy {
         Estimate read(String key);
         void update(String key, Estimate estimate);
     }
-    record State(int stage, Control player, Control enemy, Control objective, int screenWidth) {
+    record State(int stage, Control player, Control enemy, Control objective, int screenWidth, Control map, int targetId, int kills, Control structure) {
+        State(int stage,Control player,Control enemy,Control objective,int screenWidth){this(stage,player,enemy,objective,screenWidth,null,0,-1,null);}
+        State tracked(int id){return new State(stage,player,enemy,objective,screenWidth,map,id,kills,structure);}
         private static Control subject(List<Control> controls,String a,String b) {
             for(Control c:controls)if(c.barWidth()>0 && (a.equals(c.label())||b.equals(c.label())))return c;
             return get(controls,a,b);
@@ -18,7 +20,7 @@ final class OnlinePolicy {
         static State from(List<Control> controls,int width) {
             Control enemy=subject(controls,"ENEMY","ENEMIGO");if(enemy==null)enemy=get(controls,"ENEMY HERO","HEROE ENEMIGO","HÉROE ENEMIGO");
             return new State(MatchPolicy.stage(controls),subject(controls,"PLAYER","JUGADOR"),
-                enemy,get(controls,"OBJECTIVE","OBJETIVO"),Math.max(width,1));
+                enemy,get(controls,"OBJECTIVE","OBJETIVO"),Math.max(width,1),get(controls,"MAP_SELF"),0,get(controls,"HUD/KILLS")==null?-1:get(controls,"HUD/KILLS").barWidth(),get(controls,"ENEMY TURRET","ENEMY TOWER","ENEMY CORE","ENEMY NEXUS","TORRE ENEMIGA","NEXO ENEMIGO"));
         }
         Control goal(){return enemy!=null?enemy:objective;}
         double distance(){return player==null || goal()==null ? -1 :
@@ -55,7 +57,7 @@ final class OnlinePolicy {
     void completed(Choice action,long now){
         discovery.completed(action,now);dyrroth.completed(action,now);towers.completed(action,now);dodge.completed(action,now);siege.completed(action,now);gate.completed(action,now);
         brain.completed(action);tactics.completed(action,now);
-        if(action.arm.startsWith("siege/")||action.arm.startsWith("dodge/")||action.arm.equals("skill2dodge")||action.arm.equals("skill2travel")||action.arm.startsWith("tower/") || action.arm.equals("upgrade") || action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
+        if(action.arm.equals("upgrade")||action.arm.equals("probe")||inMatch(action.before.stage)&&!AdaptiveBrain.supports(action)){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
             recent.addLast(new Recent(action.key(),now));
@@ -67,7 +69,7 @@ final class OnlinePolicy {
         if(inMatch(state.stage) || recent.isEmpty())return;
         boolean won=get(controls,"VICTORIA","VICTORY")!=null;
         boolean lost=get(controls,"DERROTA","DEFEAT")!=null;
-        if(won!=lost){
+        if(won!=lost&&LobbyPolicy.strongMenu(controls)){
             brain.memory.add(SessionMemory.Kind.OUTCOME,won?"VICTORY":"DEFEAT",won?1:-1);
             Set<String> credited=new HashSet<>();
             Iterator<Recent> it=recent.descendingIterator();
@@ -136,6 +138,11 @@ final class OnlinePolicy {
         }
         return brain.select(options,scores);
     }
+    static boolean sameTarget(State a,State b){
+        if(a.enemy==null||b.enemy==null||a.player==null||b.player==null||a.targetId<0||b.targetId<0)return false;
+        if(a.targetId>0||b.targetId>0)return a.targetId>0&&a.targetId==b.targetId;
+        return Math.hypot((a.enemy.x()-a.player.x())-(b.enemy.x()-b.player.x()),(a.enemy.y()-a.player.y())-(b.enemy.y()-b.player.y()))<=a.screenWidth*.045;
+    }
     private boolean comparable(Control a,Control b,int width){
         return a!=null && b!=null && Math.hypot(a.x()-b.x(),a.y()-b.y())<=width*.14;
     }
@@ -152,10 +159,29 @@ final class OnlinePolicy {
             if(before.stage==after.stage && age<3200)return;
             reward=before.stage!=after.stage?.8:-.35;
         }else{
-            if(!inMatch(after.stage) || (before.enemy==null)!=(after.enemy==null))return;
+            if(!inMatch(after.stage)){pending=null;return;}
+            boolean motor=AdaptiveBrain.movement(action);
+            if(motor&&before.map!=null&&after.map!=null&&before.enemy==null){
+                double dx=after.map.x()-before.map.x(),dy=after.map.y()-before.map.y(),dist=Math.hypot(dx,dy);
+                if(dist>=180){pending=null;return;}
+                double projection=dx*action.move.dx()+dy*action.move.dy();
+                reward=Math.max(-1,Math.min(1,projection*.035-(dist<6?.45:0)));
+                if(before.player!=null&&after.player!=null&&before.player.barWidth()>0&&after.player.barWidth()>0)reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
+                Float route=siege.takeFeedback();if(action.arm.equals("siege/route")&&route!=null)reward=route;
+                reward=Math.max(-1,Math.min(1,reward));
+            }else if(!motor&&before.structure!=null&&before.enemy==null){
+                if(after.structure==null||!before.structure.label().equals(after.structure.label())||Math.hypot(before.structure.x()-after.structure.x(),before.structure.y()-after.structure.y())>before.screenWidth*.04||before.structure.barWidth()<=0||after.structure.barWidth()<=0){pending=null;return;}
+                reward=change(before.structure.barWidth(),after.structure.barWidth());
+                if(before.player!=null&&after.player!=null&&before.player.barWidth()>0&&after.player.barWidth()>0)reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
+                reward=Math.max(-1,Math.min(1,reward));
+            }else if(before.enemy!=null&&after.enemy==null){
+                if(!motor&&before.kills>=0&&after.kills>before.kills&&age<=1500){reward=1;brain.memory.add(SessionMemory.Kind.OUTCOME,"confirmed kill",1);}
+                else {brain.memory.add(SessionMemory.Kind.OUTCOME,"target lost: unverified",0);pending=null;return;}
+            }else {
+            if((before.enemy==null)!=(after.enemy==null)||before.enemy!=null&&!sameTarget(before,after)){pending=null;return;}
             if(!comparable(before.player,after.player,before.screenWidth)
                     || !comparable(before.goal(),after.goal(),before.screenWidth))return;
-            boolean move=action.arm.startsWith("move");
+            boolean move=AdaptiveBrain.movement(action);
             boolean health=before.enemy!=null && before.enemy.barWidth()>0 && after.enemy.barWidth()>0;
             if(!move && !health)return;
             double delta=before.distance()-after.distance();
@@ -166,11 +192,12 @@ final class OnlinePolicy {
             if(before.player.barWidth()>0 && after.player.barWidth()>0)
                 reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
             reward=Math.max(-1,Math.min(1,reward));
+            }
         }
         Estimate old=memory.read(action.key());
         float rate=Math.max(.16f,1f/(1+old.visits));
         tactics.outcome(action,after);
-        if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);}
+        if(CombatNetwork.supports(action)&&sameTarget(before,after)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);}
         if(AdaptiveBrain.supports(action)){brain.observe(action,after,reward);neuralUpdates++;checkpoint.run();}
         update(action.key(),reward,rate);
         pending=null;

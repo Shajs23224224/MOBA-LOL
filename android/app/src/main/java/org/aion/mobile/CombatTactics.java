@@ -10,7 +10,7 @@ final class CombatTactics {
     private long pressureUntil,lastAttack=-10000;
     private boolean measured;private int confirmedHp=-1,lowFrames;
     private String lastOffense="",chainPrefix="";private Control lastEnemy;
-    private Control locked;
+    private Control locked;private OnlinePolicy.State lastTargetState;
     private final Map<String,Long> used=new HashMap<>();
     CombatTactics(OnlinePolicy.Memory memory){this.memory=memory;timing=new CombatTiming(memory);}
     private double dist(Control a,Control b,int w){return Math.hypot(a.x()-b.x(),a.y()-b.y())/w;}
@@ -57,7 +57,7 @@ final class CombatTactics {
     private boolean offensive(String a){return a.equals("attack")||a.startsWith("skill")||a.startsWith("aim/")||a.startsWith("cast/");}
     private boolean sameOpponent(Control a,Control b,int width){return a!=null&&b!=null&&dist(a,b,width)<.065;}
     private String chain(OnlinePolicy.Choice c,long now){
-        return !lastOffense.isEmpty()&&now-lastAttack<=2500&&sameOpponent(lastEnemy,c.before().enemy(),c.before().screenWidth())?
+        return !lastOffense.isEmpty()&&now-lastAttack<=2500&&lastTargetState!=null&&OnlinePolicy.sameTarget(lastTargetState,c.before())?
             "tactics/chain/"+lastOffense+"/"+c.arm():"";
     }
     void addMovement(List<OnlinePolicy.Choice> options,List<Control> controls,OnlinePolicy.State s,long now){
@@ -111,11 +111,11 @@ final class CombatTactics {
         chainPrefix="";timing.completed(c,now);
         if(offensive(c.arm())){
             chainPrefix=chain(c,now);used.put(cooldownKey(c.arm()),now);
-            lastAttack=now;lastOffense=c.arm();lastEnemy=c.before().enemy();
+            lastAttack=now;lastOffense=c.arm();lastEnemy=c.before().enemy();lastTargetState=c.before();
         }
     }
     void outcome(OnlinePolicy.Choice c,OnlinePolicy.State after){
-        if(c.before().enemy()==null||after.enemy()==null||c.before().distance()<0)return;
+        if(!OnlinePolicy.sameTarget(c.before(),after)||c.before().distance()<0)return;
         String a=c.arm();if(a.startsWith("move")||c.before().enemy().barWidth()<=0||after.enemy().barWidth()<=0)return;
         int damage=c.before().enemy().barWidth()-after.enemy().barWidth();
         if(!chainPrefix.isEmpty()){

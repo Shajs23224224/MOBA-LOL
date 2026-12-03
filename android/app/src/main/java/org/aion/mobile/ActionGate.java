@@ -29,19 +29,20 @@ final class ActionGate {
         }
         return map&&clear?hero.mobility(s,now,c.move().dx(),c.move().dy(),"skill2travel","Dyrroth · dash de avance seguro"):null;
     }
+    private int previousId;
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
         Control e=s.enemy(),p=s.player();
         boolean valid=inMatch(s.stage())&&p!=null&&e!=null&&e.barWidth()>0
             &&TargetSafety.visibleHostile(e,controls,s.screenWidth())&&!TargetSafety.turret(e.label());
         if(valid)for(Control c:controls)if(c.label().equals("PLAYER")&&Math.hypot(c.x()-e.x(),c.y()-e.y())<s.screenWidth()*.027)valid=false;
         if(!valid){previous=current=previousSelf=null;streak=0;seen=now;if(!inMatch(s.stage())){walking=0;lastTravel=-60000;}return;}
-        boolean same=previous!=null&&previousSelf!=null&&now>=seen&&now-seen<=1600
+        boolean same=(s.targetId()==0||s.targetId()>0&&s.targetId()==previousId)&&previous!=null&&previousSelf!=null&&now>=seen&&now-seen<=1600
             &&Math.hypot((e.x()-p.x())-(previous.x()-previousSelf.x()),(e.y()-p.y())-(previous.y()-previousSelf.y()))<s.screenWidth()*.09
             &&Math.abs(e.barWidth()-previous.barWidth())<Math.max(12,previous.barWidth()*.85);
-        streak=same?Math.min(4,streak+1):1;previous=current=e;previousSelf=p;seen=now;
+        previousId=s.targetId();streak=same?Math.min(4,streak+1):1;previous=current=e;previousSelf=p;seen=now;
     }
     boolean targetConfirmed(OnlinePolicy.State s,long now){
-        return streak>=2&&current!=null&&s.enemy()!=null&&s.player()!=null&&now-seen<=650&&s.enemy().equals(current);
+        return s.targetId()>=0&&streak>=2&&current!=null&&s.enemy()!=null&&s.player()!=null&&now-seen<=650&&s.enemy().equals(current);
     }
     private static boolean close(Control a,Control b,int w,double r){return a!=null&&b!=null&&Math.hypot(a.x()-b.x(),a.y()-b.y())<w*r;}
     private static int slot(Control c){

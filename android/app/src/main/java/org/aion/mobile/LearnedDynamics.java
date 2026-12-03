@@ -5,7 +5,7 @@ import java.util.*;
  * Its predictions are estimates, never substituted for a real observation.
  */
 final class LearnedDynamics {
-    static final int STATE=10, ACTIONS=8, INPUT=STATE+ACTIONS, HIDDEN=48, OUTPUT=STATE+1;
+    static final int STATE=10, ACTIONS=16, INPUT=STATE+ACTIONS, HIDDEN=48, OUTPUT=STATE+1;
     static final int N=(INPUT+1)*HIDDEN+(HIDDEN+1)*OUTPUT;
     final float[] w=new float[N];
     final int[] counts=new int[ACTIONS];
@@ -17,6 +17,14 @@ final class LearnedDynamics {
     static float clip(float f,float a,float b){return Math.max(a,Math.min(b,f));}
     static int action(OnlinePolicy.Choice c){
         String a=c.arm();
+        if(a.equals("moveBack")||a.equals("tower/retreat")||a.equals("macro/REPLEGARSE"))return 8;
+        if(a.equals("moveKiteL"))return 9;
+        if(a.equals("moveKiteR"))return 10;
+        if(a.startsWith("siege/")&&AdaptiveBrain.movement(c))return 11;
+        if(a.equals("hunt")||a.equals("explore")||a.startsWith("macro/")&&AdaptiveBrain.movement(c))return 12;
+        if(a.startsWith("dodge/"))return 13;
+        if(a.startsWith("tower/")||a.startsWith("siege/")||a.startsWith("macro/"))return 14;
+        if(a.equals("skill2travel")||a.equals("skill2dodge")||a.equals("skill2escape"))return 15;
         if(a.equals("move320"))return 0;
         if(a.startsWith("move"))return 1;
         if(a.equals("attack"))return 2;
@@ -29,10 +37,10 @@ final class LearnedDynamics {
     static float hp(MatchPolicy.Control c){return c==null||c.barWidth()<0?0:clip(c.barWidth()/48f,0,1);}
     static float[] state(OnlinePolicy.State s){
         return new float[]{clip((float)s.distance()*3,0,1),hp(s.player()),hp(s.enemy()),
-            s.objective()==null?0:1,s.player()!=null && s.player().barWidth()>0?1:0,
+            s.objective()==null&&s.structure()==null?0:1,s.player()!=null && s.player().barWidth()>0?1:0,
             s.enemy()!=null && s.enemy().barWidth()>0?1:0,s.enemy()!=null?1:0,s.distance()>=0?1:0,
-            s.player()==null||s.goal()==null?.5f:clip(.5f+(s.goal().x()-s.player().x())/(float)s.screenWidth(),0,1),
-            s.player()==null||s.goal()==null?.5f:clip(.5f+(s.goal().y()-s.player().y())/(float)s.screenWidth(),0,1)};
+            s.goal()==null&&s.map()!=null?clip(s.map().x()/1000f,0,1):s.player()==null||s.goal()==null?.5f:clip(.5f+(s.goal().x()-s.player().x())/(float)s.screenWidth(),0,1),
+            s.goal()==null&&s.map()!=null?clip(s.map().y()/1000f,0,1):s.player()==null||s.goal()==null?.5f:clip(.5f+(s.goal().y()-s.player().y())/(float)s.screenWidth(),0,1)};
     }
     private float[] features(float[] s,int a){float[] x=Arrays.copyOf(s,INPUT);x[STATE+a]=1;return x;}
     private float[] forward(float[] x,float[] h){
@@ -82,7 +90,7 @@ final class LearnedDynamics {
         Node(float[] s,float r){this.s=s;reward=r;}
         void expand(boolean[] legal,float[] p,int[] counts){
             for(int a=0;a<ACTIONS;a++)
-                if(legal[a]&&counts[a]>=3 && !(s[7]>.5f && s[0]>.60f && a>=2) && !(s[6]<.5f && a>=2))prior[a]=Math.max(.001f,p[a]);
+                if(a<legal.length&&a<p.length&&legal[a]&&counts[a]>=3 && !(s[7]>.5f && s[0]>.60f && a>=2&&a<=7) && !(s[6]<.5f && a>=2&&a<=7))prior[a]=Math.max(.001f,p[a]);
             expanded=true;
         }
         float value(){return visits==0?0:sum/visits;}

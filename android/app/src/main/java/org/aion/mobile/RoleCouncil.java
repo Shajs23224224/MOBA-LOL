@@ -82,12 +82,14 @@ final class RoleCouncil {
     }
     private static int role(float[] s,int family){
         int range=s[7]<.5?0:Math.min(4,1+(int)(s[0]*4));int hp=s[4]<.5?0:Math.min(3,1+(int)(s[1]*3));
+        family=family<8?family:family==14?2:family==15?4:1;
         return family*20+range*4+hp;
     }
     private static int encoder(float[] s){return s[7]<.5||s[4]<.5?100:Math.min(9,(int)(s[0]*10))*10+Math.min(9,(int)(s[1]*10));}
     private static int secondaryRole(float[] s,int family){
         int range=s[7]<.5?0:Math.min(4,1+(int)(s[0]*4));
         int hp=s[5]<.5?0:Math.min(3,1+(int)(s[2]*3));
+        family=family<8?family:family==14?2:family==15?4:1;
         return 160+family*20+range*4+hp;
     }
     private static int secondaryEncoder(float[] s){return 101+(s[7]<.5||s[5]<.5?100:Math.min(9,(int)(s[0]*10))*10+Math.min(9,(int)(s[2]*10)));}

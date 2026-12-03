@@ -11,6 +11,7 @@ final class CombatTiming {
     private record Cast(int x,int y,int brightness,long at,boolean dark){}
     private record Shot(OnlinePolicy.Choice choice,long at,int bucket){}
     private Shot pending;
+    private OnlinePolicy.State previousState;
     private long lastBasic=-10000,lastOffense=-10000,lastSeen=-1;
     private Control previousEnemy,previousPlayer;
     private double closing,velocityX,velocityY;
@@ -64,13 +65,13 @@ final class CombatTiming {
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
         if(!inMatch(s.stage())){last.clear();cooldown.clear();pending=null;previousEnemy=previousPlayer=null;lastSeen=-1;lastBasic=lastOffense=-10000;return;}
         if(s.enemy()!=null&&s.player()!=null&&previousEnemy!=null&&previousPlayer!=null&&now>lastSeen&&now-lastSeen<=1300
-            &&nearby(previousEnemy,s.enemy(),s.screenWidth())&&nearby(previousPlayer,s.player(),s.screenWidth())){
+            &&previousState!=null&&OnlinePolicy.sameTarget(previousState,s)&&nearby(previousPlayer,s.player(),s.screenWidth())){
             double dt=(now-lastSeen)/1000.,w=s.screenWidth();
             velocityX=Math.max(-.25,Math.min(.25,((s.enemy().x()-s.player().x())-(previousEnemy.x()-previousPlayer.x()))/w/dt));
             velocityY=Math.max(-.25,Math.min(.25,((s.enemy().y()-s.player().y())-(previousEnemy.y()-previousPlayer.y()))/w/dt));
             closing=(Math.hypot(previousEnemy.x()-previousPlayer.x(),previousEnemy.y()-previousPlayer.y())/w-s.distance())/dt;
         }else{velocityX=velocityY=closing=0;}
-        previousEnemy=s.enemy();previousPlayer=s.player();lastSeen=now;
+        previousEnemy=s.enemy();previousPlayer=s.player();lastSeen=now;previousState=s;
         for(var it=cooldown.entrySet().iterator();it.hasNext();){
             var entry=it.next();Cast c=entry.getValue();long age=now-c.at;
             Control nearest=null;double best=s.screenWidth()*.015;
@@ -84,7 +85,7 @@ final class CombatTiming {
         if(pending!=null){
             Shot p=pending;long age=now-p.at;var b=p.choice.before();
             if(age>1300){pending=null;}
-            else if(age>=180&&nearby(b.enemy(),s.enemy(),s.screenWidth())&&nearby(b.player(),s.player(),s.screenWidth())&&b.enemy().barWidth()>0&&s.enemy().barWidth()>0){
+            else if(age>=180&&OnlinePolicy.sameTarget(b,s)&&nearby(b.player(),s.player(),s.screenWidth())&&b.enemy().barWidth()>0&&s.enemy().barWidth()>0){
                 int damage=b.enemy().barWidth()-s.enemy().barWidth();
                 int loss=b.player().barWidth()>0&&s.player().barWidth()>0?Math.max(0,b.player().barWidth()-s.player().barWidth()):0;
                 if(damage>=2||age>=300){
