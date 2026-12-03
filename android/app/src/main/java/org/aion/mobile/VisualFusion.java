@@ -21,7 +21,7 @@ final class VisualFusion {
                 double n=Math.hypot(c.x()-x,c.y()-d.top());if(n<dist){dist=n;best=c;}
             }
             if(best==null)continue;
-            String tag=ally?(d.label().equals("ally_tower")?"ALLY TURRET":"ALLY"):
+            String tag=ally?(d.label().equals("ally_tower")?"ALLY TURRET":d.label().equals("ally_minion")?"ALLY MINION":"ALLY"):
                 d.label().equals("enemy_tower")?"ENEMY TURRET":d.label().equals("enemy_minion")?"ENEMY MINION":"ENEMY";
             int index=controls.indexOf(best);controls.set(index,new Control(tag,best.x(),best.y(),best.barWidth()));
         }

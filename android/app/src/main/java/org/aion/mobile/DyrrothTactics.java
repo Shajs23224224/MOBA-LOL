@@ -81,10 +81,10 @@ final class DyrrothTactics {
                 String arm=t.choice.arm();int slot=slot(arm);
                 boolean applied=damage>=2||slot>0&&dark[slot];
                 if(slot>0&&applied)effectSeen[slot]=true;
-                if(arm.equals("skill2b")&&applied&&age<=1200){defenseUntil=t.time+4000;confirmed++;}
+                if(arm.equals("skill2b")&&damage>=2&&age<=1200){defenseUntil=t.time+4000;confirmed++;}
                 if(arm.equals("attack")&&damage>=2)basicParity=(basicParity+1)%2;
-                if(applied||age>=500){
-                    double reward=Math.max(-1,Math.min(1,(damage-loss*.3)/8.0));
+                if(damage>=2||age>=(slot==3?1000:700)){
+                    double reward=Math.max(-1,Math.min(1,(damage-loss*.3)/8.0-(slot>0&&damage<2?.35:0)));
                     if(arm.startsWith("move"))reward=Math.max(-1,Math.min(1,(t.distance-s.distance())*10-loss*.025));
                     if(arm.equals("skill2escape"))reward=Math.max(-1,Math.min(1,(s.distance()-t.distance)*12-loss*.025));
                     var old=memory.read(t.key);memory.update(t.key,new OnlinePolicy.Estimate(old.visits()+1,(float)(old.value()+Math.max(.18,1.0/(old.visits()+1))*(reward-old.value()))));
@@ -102,7 +102,8 @@ final class DyrrothTactics {
         if(i==2&&firstDash!=null)return false;
         long age=now-castAt[i];
         // Recover only on actually visible bright state; allow a bounded retry of an unobserved cast.
-        return age>=60000||dark[i]&&streak[i]>=2&&age>=850||!dark[i]&&streak[i]>=2&&age>=(effectSeen[i]?(i==3?28000:5000):(i==3?3500:1800));
+        return age>=60000||dark[i]&&streak[i]>=2&&age>=(i==3?8000:1800)
+            ||!dark[i]&&streak[i]>=2&&age>=(i==3?28000:6000);
     }
     private String context(OnlinePolicy.State s,long now){
         int distance=s.distance()<.07?0:s.distance()<.13?1:2;
@@ -121,10 +122,12 @@ final class DyrrothTactics {
         keys.put(c,k);cs.add(c);scores.add(score+.9*e.value()+.18/Math.sqrt(1+e.visits()));
     }
     OnlinePolicy.Choice choose(OnlinePolicy.Choice fallback,List<Control> controls,OnlinePolicy.State s,long now,CombatTactics generic,CombatNetwork net){
-        if(!active||s.enemy()==null||s.player()==null||!TargetSafety.mayAttack(controls,s))return fallback;
+        if(!active)return fallback;
+        if(s.enemy()==null||s.player()==null||!TargetSafety.mayAttack(controls,s))
+            return TargetSafety.skill(fallback)?null:fallback;
         keys.clear();
         if(casting(now))return null;
-        if(pending!=null&&slot(pending.choice.arm())>0&&phase!=2&&now-pending.time<500&&!generic.retreat(now))return null;
+        if(pending!=null&&slot(pending.choice.arm())>0&&phase!=2&&now-pending.time<(slot(pending.choice.arm())==3?1000:700)&&!generic.retreat(now))return null;
         double d=s.distance();
         if(generic.retreat(now)){
             if(ready(2,now)&&phase==0&&d<.15)return make(s,2,"skill2escape","Dyrroth · escape espectral",0,true);
@@ -133,11 +136,11 @@ final class DyrrothTactics {
         List<OnlinePolicy.Choice> cs=new ArrayList<>();List<Double> scores=new ArrayList<>();
         String ctx=context(s,now);boolean empowered=rage>=50,debuff=now<defenseUntil,finish=peakEnemy>=10&&s.enemy().barWidth()>0&&s.enemy().barWidth()<peakEnemy*.58;
         if(ready(2,now)&&phase==2&&d<.16)add(cs,scores,make(s,2,"skill2b","Dyrroth · golpe fatal (S2½)",.08,false),ctx,"recast",2.9);
-        if(ready(2,now)&&phase==0&&d<=.20&&d>=.025)
+        if(ready(2,now)&&phase==0&&d<=.18&&d>=.025)
             add(cs,scores,make(s,2,"skill2","Dyrroth · paso espectral",.13,false),ctx,"dash",1.6+(empowered?.55:0)+(d>.08?.35:0)-(debuff?.9:0));
-        if(ready(1,now)&&d<=(empowered?.19:.145))
+        if(ready(1,now)&&d<=(empowered?.16:.13))
             for(double lead:new double[]{.08,.22})add(cs,scores,make(s,1,"skill1","Dyrroth · ráfaga dirigida",lead,false),ctx,"lead"+lead,1.45+(debuff?.75:0)+(empowered?.35:0)-(phase==2?.6:0));
-        if(ready(3,now)&&d<=.16&&(finish||debuff||hp>=0&&hp<40)){
+        if(ready(3,now)&&d<=.125&&(finish||debuff)&&Math.hypot(vx,vy)<.19){
             for(double lead:new double[]{.25,.45})add(cs,scores,make(s,3,"skill3","Dyrroth · golpe abismal predictivo",lead,false),ctx,"lead"+lead,1.15+(finish?1.45:0)+(debuff?.65:0)-(phase==2?.8:0));
         }
         Control atk=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");

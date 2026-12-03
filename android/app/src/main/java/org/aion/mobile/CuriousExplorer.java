@@ -60,21 +60,26 @@ final class CuriousExplorer {
     private Control pickTarget(List<Control> controls,Control self,boolean hunt,long now){
         Control best=null;double score=-Double.MAX_VALUE;
         for(Control c:controls)if(hunt&&(c.label().equals("MAP_ENEMY_HERO")||c.label().equals("MAP_ENEMY_STRUCTURE"))){
-            double d=distance(c,self);if(d<35||blockedUntil.getOrDefault(cell(c),0L)>now)continue;
+            double d=distance(c,self);if(d<35&&c.label().equals("MAP_ENEMY_HERO")||blockedUntil.getOrDefault(cell(c),0L)>now)continue;
             double q=(c.label().equals("MAP_ENEMY_HERO")?4.0:1.)-d/1200.-.10*Math.log1p(memory.read(cell(c)).visits())+.5*memory.read("encounter/"+cell(c)).value();
             if(q>score){score=q;best=c;}
         }
         if(best!=null&&best.label().equals("MAP_ENEMY_HERO"))return best;
-        if(hunt&&orientation!=null){Control frontier=MapOrientation.frontier(orientation,self);if(frontier!=null&&distance(frontier,self)>100&&orientation.progress(self)<orientation.length()*.60&&blockedUntil.getOrDefault(cell(frontier),0L)<=now)return frontier;}
         if(best!=null){
-            // When only a structure is known, approach the surrounding lane without using the tower itself as a tap target.
             if(best.label().equals("MAP_ENEMY_STRUCTURE")){
                 double d=distance(best,self);
-                if(d>170){int x=(int)Math.round(best.x()+110*(self.x()-best.x())/d),y=(int)Math.round(best.y()+110*(self.y()-best.y())/d);
-                    return new Control("MAP_ENEMY_STRUCTURE",x,y);}
+                if(d>145){
+                    int x=(int)Math.round(best.x()+135*(self.x()-best.x())/d),y=(int)Math.round(best.y()+135*(self.y()-best.y())/d);
+                    return new Control("MAP_ENEMY_STRUCTURE",x,y);
+                }
+                // Search the perimeter rather than walking into the turret or abandoning the lane.
+                double angle=Math.atan2(self.y()-best.y(),self.x()-best.x())+((mode%2==0)?1:-1)*.75;
+                int x=(int)Math.round(best.x()+145*Math.cos(angle)),y=(int)Math.round(best.y()+145*Math.sin(angle));
+                return new Control("MAP_ENEMY_STRUCTURE",Math.max(110,Math.min(890,x)),Math.max(110,Math.min(890,y)));
             }
             return best;
         }
+        if(hunt&&orientation!=null){Control frontier=MapOrientation.frontier(orientation,self);if(frontier!=null&&distance(frontier,self)>100&&orientation.progress(self)<orientation.length()*.60&&blockedUntil.getOrDefault(cell(frontier),0L)<=now)return frontier;}
         // Explore unvisited sectors when no enemy markers remain; these are navigation goals, not entities.
         for(int y=200;y<=800;y+=200)for(int x=200;x<=800;x+=200){
             Control candidate=new Control("MAP_EXPLORE",x,y);

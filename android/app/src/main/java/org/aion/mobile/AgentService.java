@@ -320,6 +320,7 @@ public class AgentService extends AccessibilityService {
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
+        learner.towers.observe(controls,state,now);
         upgrades.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
@@ -356,10 +357,14 @@ public class AgentService extends AccessibilityService {
             if(learner.dyrroth.casting(now)){releaseStick();report(learner.dyrroth.status()+" · ejecutando definitiva");later(260);return;}
             choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat);
         }
+        if(TargetSafety.skill(choice)&&(state.enemy()==null||state.player()==null))choice=null;
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
-        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
+        choice=learner.towers.guard(choice,controls,state,now);
+        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||learner.towers.dangerous()||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
         if(upgrade!=null)choice=upgrade;
-        choice=navigation.steer(choice,controls,state);
+        if(choice==null||!choice.arm().equals("tower/retreat"))choice=navigation.steer(choice,controls,state);
+        // Recheck final steering: an obstacle detour must not send us into tower range.
+        choice=learner.towers.guard(choice,controls,state,now);
         if(choice!=null){act(choice);return;}
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
@@ -386,9 +391,18 @@ public class AgentService extends AccessibilityService {
                 }
                 frameWidth=copy.getWidth();frameHeight=copy.getHeight();
                 HudVision.add(copy,controls);
+                if(SystemClock.uptimeMillis()-textAt<1500){
+                    for(ScreenSemantics.Line line:textLines){
+                        String label=MatchPolicy.normalize(line.text());
+                        if(label.matches("VICTORIA|VICTORY|DERROTA|DEFEAT")||
+                            label.matches(".*(CLIC|CLICK|TAP|TOCA|TOQUE|PULSA|PULSE|TOUCH|PRESS|PRESIONA|PRESIONE).*(CONTINUAR|CONTINUE|PROSEGUIR).*")){
+                            controls.add(new MatchPolicy.Control(label,(line.left()+line.right())/2,(line.top()+line.bottom())/2));
+                        }
+                    }
+                }
                 // Always OCR the lobby, even when accessibility has a partial button label.
                 // HUD false positives on hero portraits must not skip menu OCR.
-                if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null&&MatchPolicy.get(controls,"HUD/MODE_SELECTOR")==null){
+                if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null&&MatchPolicy.get(controls,"HUD/MODE_SELECTOR","HUD/LOBBY_BLUE")==null){
                     readMission(copy);processVision(copy,controls,session);return;
                 }
                 readLobby(copy,controls,session);
@@ -400,6 +414,7 @@ public class AgentService extends AccessibilityService {
         ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
             if(session!=generation){copy.recycle();return;}
             if(task.isSuccessful()){
+                controls.removeIf(c->c.label().matches("VICTORIA|VICTORY|DERROTA|DEFEAT")||c.label().matches(".*(CLIC|CLICK|TAP|TOCA|TOQUE|PULSA|PULSE|TOUCH|PRESS|PRESIONA|PRESIONE).*(CONTINUAR|CONTINUE|PROSEGUIR).*"));
                 screenText=task.getResult().getText();
                 for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
                     Rect r=line.getBoundingBox();if(r!=null)controls.add(new MatchPolicy.Control(
@@ -407,10 +422,11 @@ public class AgentService extends AccessibilityService {
                 }
             }
             int w=copy.getWidth(),h=copy.getHeight();
-            MatchPolicy.Control hero=null,gold=null;
+            MatchPolicy.Control hero=null,gold=null,blue=null;
             for(MatchPolicy.Control c:controls){
                 if(c.label().equals("DYRROTH")&&c.x()>w*.73&&c.y()>h*.10&&c.y()<h*.85)hero=c;
                 if(c.label().equals("HUD/LOBBY_GOLD")&&(gold==null||c.barWidth()>gold.barWidth()))gold=c;
+                if(c.label().equals("HUD/LOBBY_BLUE")&&(blue==null||c.barWidth()>blue.barWidth()))blue=c;
             }
             if(hero!=null){
                 int dw=Math.min(768,w),dh=Math.round(dw*h/(float)w);
@@ -424,6 +440,7 @@ public class AgentService extends AccessibilityService {
                 // Full-screen OCR often misses the blue card or reads its accented letters incorrectly.
                 readModeCard(copy,controls,session,0);return;
             }
+            if(gold==null&&blue!=null)gold=blue;
             if(gold==null){copy.recycle();decide(controls);return;}
             // OCR the actual detected button in high contrast, cropping away the surrounding art.
             final MatchPolicy.Control button=gold;

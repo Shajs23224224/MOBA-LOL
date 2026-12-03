@@ -60,9 +60,21 @@ final class LobbyPolicy {
             if(words(c,group))count++;
         return count>=2;
     }
+    private static boolean continuePrompt(String label){
+        return label.matches(".*\\b(CLIC|CLICK|TAP|TOCA|TOQUE|PULSA|PULSE|TOUCH|PRESS|PRESIONA|PRESIONE)\\b.*\\b(CONTINUAR|CONTINUE|PROSEGUIR)\\b.*")
+            &&label.length()<100;
+    }
+    private static Control prompt(List<Control> c,int w,int h){
+        Control found=null;
+        for(Control x:c)if(x.x()>0&&x.y()>0&&x.x()<w&&x.y()<h&&continuePrompt(x.label())){
+            if(found!=null&&Math.hypot(found.x()-x.x(),found.y()-x.y())>w*.10)return null;
+            found=x;
+        }return found;
+    }
     private static boolean result(List<Control> c){
         return has(c,END)||has(c,REPLAY)||words(c,"PUNTOS DE ASCENSO","PUNTOS DE PROTECCI","DE PROTECCI","REMONTADA EPICA","PUNTOS DE VICTORIA")
-            ||has(c,"COMPARTIR","SHARE")&&has(c,EXIT);
+            ||has(c,"COMPARTIR","SHARE")&&has(c,EXIT)
+            ||words(c,"SUPERVIVENCIA","SURVIVAL")&&words(c,"DANO RECIBIDO","DAMAGE TAKEN","PELEA EN EQUIPO","TEAM FIGHT");
     }
     private static boolean loading(List<Control> c){
         int percents=0;
@@ -84,7 +96,7 @@ final class LobbyPolicy {
         return modes>=2||modes>=1&&words(c,"CARA A CARA","VISION GENERAL DEL CAMPO","TUTORIAL");
     }
     static boolean strongMenu(List<Control> c){
-        return selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)
+        return selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
     boolean gameplay(List<Control> c){
@@ -140,11 +152,22 @@ final class LobbyPolicy {
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);
         boolean room=has(c,START)||words(c,"CLASIFICATORIA FLEXIBLE","NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","JUEGA 2 PARTIDA");
-        if(isResult){finished=true;phase=Phase.RESULTS;played=false;}
+        Control continuation=prompt(c,w,h);
+        if(isResult||continuation!=null&&(played||finished)&&!isDraft&&!isAccept&&!isLoad&&!isHome&&!room){
+            finished=true;phase=Phase.RESULTS;played=false;
+        }
+        // Explicit tap-to-continue prompts are actions, not loading indicators.
+        if(continuation!=null&&!isHome&&!isDraft&&!isAccept&&!isLoad&&!room&&!isSelector){
+            if(finished&&!repeat)return waitFor("Partida terminada · repetición desactivada");
+            return propose("Volver al menú",continuation,now,w);
+        }
         // Continue every post-match stage, not merely the first victory/defeat screen.
         if(finished&&!isHome&&!room&&!isAccept&&!isDraft&&!isSelector){
             if(!repeat)return waitFor("Partida terminada · repetición desactivada");
             Control back=unique(c,w,h,EXIT);
+            if(back==null)back=region(c,w,h,.55,.99,.70,.99,"CONFIRMAR","CONFIRM","OK","ACEPTAR","ACCEPT");
+            if(back==null&&isResult&&words(c,"SUPERVIVENCIA","SURVIVAL","DANO RECIBIDO","PELEA EN EQUIPO"))
+                back=region(c,w,h,.67,.98,.78,.99,"HUD/LOBBY_BLUE");
             if(back==null&&isResult)back=gold(c,w,h,.67,.99,.79,.99);
             if(back!=null)return propose("Volver al menú",back,now,w);
             Control replay=unique(c,w,h,REPLAY);

@@ -39,6 +39,7 @@ final class OnlinePolicy {
     final AdaptiveBrain brain=new AdaptiveBrain();
     final CombatTactics tactics;
     final DyrrothTactics dyrroth;
+    final TowerTactics towers;
     Runnable checkpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
@@ -46,11 +47,11 @@ final class OnlinePolicy {
     private Choice pending;
     private long completedAt;
     int updates;
-    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);dyrroth=new DyrrothTactics(memory);}
+    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);dyrroth=new DyrrothTactics(memory);towers=new TowerTactics(memory);}
     void completed(Choice action,long now){
-        discovery.completed(action,now);dyrroth.completed(action,now);
+        discovery.completed(action,now);dyrroth.completed(action,now);towers.completed(action,now);
         brain.completed(action);tactics.completed(action,now);
-        if(action.arm.equals("upgrade") || action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
+        if(action.arm.startsWith("tower/") || action.arm.equals("upgrade") || action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
             recent.addLast(new Recent(action.key(),now));
@@ -107,12 +108,12 @@ final class OnlinePolicy {
             Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
             if(attack!=null && s.enemy!=null && tactics.inRange("attack",s,.16f)&&tactics.ready("attack",now))
                 add(options,new Move("Ataque básico",attack,0,0,80),"attack",s);
-            if(s.enemy!=null && (s.distance()<0 || s.distance()<.19))for(int i=1;i<=3;i++){
+            if(!dyrroth.active()&&s.enemy!=null && s.distance()>=0&&s.distance()<.145)for(int i=1;i<=3;i++){
                 Control skill=get(controls,"HABILIDAD "+i,"SKILL "+i);
-                if(skill!=null&&tactics.ready("skill"+i,now)&&tactics.inRange("skill"+i,s,.19f))add(options,new Move("Usar habilidad "+i,skill,0,0,90),"skill"+i,s);
+                if(skill!=null&&tactics.ready("skill"+i,now)&&tactics.inRange("skill"+i,s,.145f))add(options,new Move("Usar habilidad "+i,skill,0,0,90),"skill"+i,s);
             }
         }
-        if(inMatch(s.stage) && s.enemy!=null && (s.distance()<0 || s.distance()<.19))discovery.options(options,controls,s);
+        if(!dyrroth.active()&&inMatch(s.stage) && s.enemy!=null && s.distance()>=0&&s.distance()<.145)discovery.options(options,controls,s);
         if(inMatch(s.stage)&&s.enemy!=null){
             options.removeIf(c->(c.arm.startsWith("aim/")||c.arm.startsWith("cast/"))&&(!tactics.ready(c.arm,now)||!tactics.inRange(c.arm,s,.19f)));
             tactics.addMovement(options,controls,s,now);

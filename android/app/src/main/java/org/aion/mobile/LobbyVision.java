@@ -9,6 +9,10 @@ final class LobbyVision {
         int r=p>>16&255,g=p>>8&255,b=p&255;
         return r>=165&&g>=115&&r>=g*.96&&r-b>=40&&g-b>=20;
     }
+    private static boolean blue(int p){
+        int r=p>>16&255,g=p>>8&255,b=p&255;
+        return b>=145&&g>=115&&g-r>=35&&b-r>=55&&b>=g*.99;
+    }
     // Require the stacked warm and blue cards, not just one golden button.
     static boolean modeSelector(int[] px,int w,int h){
         if(w<200||h<90||px.length!=w*h)return false;
@@ -30,21 +34,25 @@ final class LobbyVision {
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));
+        for(int kind=0;kind<2;kind++){
         boolean[] used=new boolean[px.length];int[] q=new int[px.length];
         for(int y=(int)(h*.70);y<h-1;y++)for(int x=1;x<w-1;x++){
-            int at=y*w+x;if(used[at]||!gold(px[at]))continue;
+            int at=y*w+x;if(used[at]||!(kind==0?gold(px[at]):blue(px[at])))continue;
             used[at]=true;q[0]=at;int head=0,tail=1,minX=x,maxX=x,minY=y,maxY=y;
             while(head<tail){
                 int p=q[head++],xx=p%w,yy=p/w;
                 minX=Math.min(minX,xx);maxX=Math.max(maxX,xx);minY=Math.min(minY,yy);maxY=Math.max(maxY,yy);
                 for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
                     int nx=xx+dx,ny=yy+dy;if(nx<0||nx>=w||ny<(int)(h*.67)||ny>=h)continue;
-                    int k=ny*w+nx;if(!used[k]&&gold(px[k])){used[k]=true;q[tail++]=k;}
+                    int k=ny*w+nx;if(!used[k]&&(kind==0?gold(px[k]):blue(px[k]))){used[k]=true;q[tail++]=k;}
                 }
             }
             int bw=maxX-minX+1,bh=maxY-minY+1;
             if(bw<w*.10||bw>w*.36||bh<h*.035||bh>h*.17||bw<2.15*bh||tail<bw*bh*.49)continue;
-            out.add(new Control("HUD/LOBBY_GOLD",(minX+maxX)*sw/(2*w),(minY+maxY)*sh/(2*h),bw*sw/w));
+            // Blue confirmation buttons are narrower and restricted to the lower right.
+            if(kind==1&&(minX<w*.66||minY<h*.78||bw>w*.24||bh>h*.12))continue;
+            out.add(new Control(kind==0?"HUD/LOBBY_GOLD":"HUD/LOBBY_BLUE",(minX+maxX)*sw/(2*w),(minY+maxY)*sh/(2*h),bw*sw/w));
+        }
         }
         return out;
     }

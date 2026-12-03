@@ -25,6 +25,11 @@ final class TargetSafety {
                 && Math.hypot(c.x()-s.player().x(),c.y()-s.player().y())<s.screenWidth()*.23)return true;
         return false;
     }
+    static boolean skill(OnlinePolicy.Choice choice){
+        if(choice==null)return false;
+        String a=choice.arm(),label=choice.move().control().label();
+        return label.matches("HABILIDAD [123]|SKILL [123]|ULTIMATE|ULTRA")||a.startsWith("skill")||a.startsWith("aim/")||a.startsWith("cast/")||a.equals("probe");
+    }
     static boolean offensive(OnlinePolicy.Choice choice){
         if(choice==null)return false;
         String label=choice.move().control().label(),a=choice.arm();

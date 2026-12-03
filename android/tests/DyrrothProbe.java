@@ -35,6 +35,22 @@ final class DyrrothProbe {
         var only=frame(80,40,0,2,7);only.add(new Control("TEXT/3",745,415));
         var blocked=choose(other,g,n,only,10000);check(blocked==null||!blocked.arm().equals("skill1"),"OCR cooldown veto");
         check(memory.read("hero/dyrroth/2/high/3/0/start/skill2/dash").visits()>0,"actual observation persistent learning");
+        var waste=new DyrrothTactics(memory);
+        var strike=choose(waste,g,n,frame(100,40,20,2,7),20000);
+        check(strike!=null&&strike.arm().equals("skill1"),"first strike allowed");
+        waste.completed(strike,20050);
+        choose(waste,g,n,frame(100,40,20,2,7),20850);
+        var retry=choose(waste,g,n,frame(100,40,20,2,7),22500);
+        check(retry==null||!retry.arm().equals("skill1"),"unconfirmed cast cannot be spammed");
+        check(memory.read("hero/dyrroth/1/low/3/0/start/skill1/lead0.08").value()<0
+            ||memory.read("hero/dyrroth/1/low/3/0/start/skill1/lead0.22").value()<0,"observed miss penalized");
+        var distant=choose(new DyrrothTactics(memory),g,n,frame(200,40,80,14,7),30000);
+        check(distant==null||!TargetSafety.skill(distant),"no skills outside range");
+        var empty=frame(100,40,80,14,7);empty.removeIf(x->x.label().equals("ENEMY"));
+        var blank=OnlinePolicy.State.from(empty,1000);
+        waste.observe(empty,blank,31000,true);
+        var unsafe=new OnlinePolicy.Choice(new Move("Habilidad genérica",new Control("SKILL 1",745,415),0,0,90),"skill1",blank);
+        check(waste.choose(unsafe,empty,blank,31000,g,n)==null,"generic fallback does not cast without target");
         // Red secondary resource is explicitly read, not an enemy.
         var bars=BattleRegressionProbe.scene(58,false);check(get(bars,"HUD/RAGE_PERCENT")!=null&&get(bars,"ENEMY")==null,"rage bar semantics");
         System.out.println("Dyrroth: adaptive S2 double cast, defense window, S1, predictive S3, windup, cooldown, attack and persistent outcome OK");
