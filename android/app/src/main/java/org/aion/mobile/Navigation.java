@@ -45,19 +45,19 @@ final class Navigation {
         boolean joystick=m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
         if(!joystick)return choice;
         double best=-Double.MAX_VALUE;Control selected=null;
-        boolean avoiding=detour>0;
+        boolean avoiding=detour>0;boolean strategic=choice.arm().equals("siege/route");
         for(Control c:controls)if(c.label().startsWith("PATH/")){
             double x=c.x()/1000.,y=c.y()/1000.;
             double heading=x*m.dx()+y*m.dy();
-            if(!avoiding&&heading<-.15&&c.barWidth()<10)continue;
-            double score=Math.max(-90,Math.min(50,c.barWidth()))*1.6+heading*(state.enemy()!=null?100:65);
+            if(!avoiding&&heading<-.15&&(strategic||c.barWidth()<10))continue;
+            double score=Math.max(-90,Math.min(50,c.barWidth()))*1.6+heading*(strategic?165:state.enemy()!=null?100:65);
             if(c.barWidth()<-25)score-=100;
             if(memory!=null&&map!=null){var e=memory.read(MapOrientation.terrainKey(map,MapOrientation.heading((float)x,(float)y)));if(e.visits()>0)score+=50*e.value()*Math.min(1,e.visits()/3.0);}
             if(map!=null&&state.enemy()==null){
                 if(map.x()<150)score+=70*x;else if(map.x()>850)score-=70*x;
                 if(map.y()<150)score+=70*y;else if(map.y()>850)score-=70*y;
             }
-            if(haveHeading && !avoiding)score+=24*(x*lastHeadingX+y*lastHeadingY);
+            if(haveHeading && !avoiding)score+=(strategic?12:24)*(x*lastHeadingX+y*lastHeadingY);
             if(avoiding)score+=65*side*(blockedX*y-blockedY*x)-(detourFailures%3==0?100:65)*(blockedX*x+blockedY*y);
             if(score>best){best=score;selected=c;}
         }

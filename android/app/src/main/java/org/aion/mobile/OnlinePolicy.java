@@ -53,7 +53,7 @@ final class OnlinePolicy {
     int updates;
     OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);dyrroth=new DyrrothTactics(memory);towers=new TowerTactics(memory);dodge=new DodgeTactics(memory);siege=new SiegePlanner(memory);}
     void completed(Choice action,long now){
-        discovery.completed(action,now);dyrroth.completed(action,now);towers.completed(action,now);dodge.completed(action,now);siege.completed(action);gate.completed(action,now);
+        discovery.completed(action,now);dyrroth.completed(action,now);towers.completed(action,now);dodge.completed(action,now);siege.completed(action,now);gate.completed(action,now);
         brain.completed(action);tactics.completed(action,now);
         if(action.arm.startsWith("siege/")||action.arm.startsWith("dodge/")||action.arm.equals("skill2dodge")||action.arm.equals("skill2travel")||action.arm.startsWith("tower/") || action.arm.equals("upgrade") || action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;

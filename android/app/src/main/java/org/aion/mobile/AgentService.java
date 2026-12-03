@@ -371,14 +371,17 @@ public class AgentService extends AccessibilityService {
         }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
-        if(state.enemy()==null&&!learner.tactics.retreat(now)&&(choice==null||!choice.arm().equals("fixed")&&!TargetSafety.offensive(choice))){
+        if(state.enemy()==null&&!learner.tactics.retreat(now)&&SiegePlanner.supersedes(choice)){
             var route=learner.siege.plan(controls,state,learner.towers,now);
             if(route!=null)choice=route;
             if(learner.tactics.timing.ready("attack",now)){
                 var farm=learner.siege.farm(controls,state,learner.towers,now);if(farm!=null)choice=farm;
             }
         }
-        if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
+        if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state)){
+            choice=state.enemy()==null?learner.siege.plan(controls,state,learner.towers,now):null;
+            if(choice==null)choice=explorer.plan(controls,state,now);
+        }
         choice=learner.towers.guard(choice,controls,state,now);
         var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||learner.towers.dangerous()||learner.dodge.urgent()||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
         if(upgrade!=null)choice=upgrade;

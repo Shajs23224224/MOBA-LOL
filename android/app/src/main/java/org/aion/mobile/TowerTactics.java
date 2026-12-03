@@ -76,6 +76,7 @@ final class TowerTactics {
         if(d<.92&&!safeCover()||underFire)return dot<-.15;
         return safeCover()||dot<=.15||d-(dash?.85:.28)*dot>=1.12;
     }
+    double stagingDistance(){return 1.43*(115+Math.max(0,Math.min(35,memory.read("tower/risk/map").value()*35)));}
     boolean nearPerimeter(){return danger!=null&&ratio(danger)<1.65;}
     boolean dangerous(){return danger!=null&&ratio(danger)<1.30;}
     boolean safeCover(){return cover&&hp>=45&&!underFire;}
