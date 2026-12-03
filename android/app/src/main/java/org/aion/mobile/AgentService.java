@@ -64,6 +64,7 @@ public class AgentService extends AccessibilityService {
     private ObjectDetector objects;
     private final java.util.concurrent.ExecutorService vision=java.util.concurrent.Executors.newSingleThreadExecutor();
     private YoloRuntime yolo;
+    private final YoloTargetTracker yoloTargets=new YoloTargetTracker();
     private int yoloSession=-1;
     private volatile boolean yoloFailed;
     private VisualLearning visualLearning;
@@ -262,7 +263,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        targetTracker.reset();mapTracker.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        targetTracker.reset();mapTracker.reset();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -338,6 +339,8 @@ public class AgentService extends AccessibilityService {
                 }
             }
         }
+        if(now-visionAt<=1800&&visionWidth==width&&frameWidth>0&&frameHeight>0)
+            yoloTargets.fuse(controls,cachedDetections,frameWidth,frameHeight,visionAt);
         boolean gameplay=lobby.gameplay(controls);
         if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&now-lastCapture>=650){
@@ -422,6 +425,12 @@ public class AgentService extends AccessibilityService {
             learner.tactics.engage(null,controls,state,now):learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
         OnlinePolicy.Choice choice=balance.choose(micro,macro,controls,state,learner.tactics,explorer,now);
+        // A confirmed visible rival has priority over lane search: close distance or basic attack now.
+        if(state.enemy()!=null&&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)
+                &&!learner.towers.dangerous()&&!learner.dodge.urgent()){
+            var contact=learner.tactics.engage(null,controls,state,now);
+            if(contact!=null)choice=contact;
+        }
         if(!learner.dyrroth.active()&&choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
                 && state.enemy()!=null && state.distance()>=0 && state.distance()<.12 && !learner.tactics.threatened(now) && !learner.tactics.retreat(now)){
             OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
