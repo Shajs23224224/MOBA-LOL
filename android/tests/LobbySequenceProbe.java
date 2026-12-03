@@ -1,0 +1,63 @@
+package org.aion.mobile;
+import java.util.*;
+import static org.aion.mobile.MatchPolicy.*;
+final class LobbySequenceProbe {
+    static final int W=1536,H=692;
+    static Control c(String label,int x,int y){return new Control(normalize(label),x,y);}
+    static Control gold(int x,int y){return new Control("HUD/LOBBY_GOLD",x,y,220);}
+    static List<Control> list(Control... c){return new ArrayList<>(Arrays.asList(c));}
+    static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
+    static Move step(LobbyPolicy p,List<Control> c,long t,String expected){
+        check(p.plan(c,t,W,H)==null,"first observation "+expected);
+        Move a=p.plan(c,t+400,W,H);check(a!=null&&a.name().equals(expected),expected+" != "+a+" · "+p.status());
+        p.completed(a,t+450);return a;
+    }
+    static void wait(LobbyPolicy p,List<Control> c,long t,String m){
+        check(!p.gameplay(c),"non-gameplay "+m);
+        check(p.plan(c,t,W,H)==null&&p.plan(c,t+500,W,H)==null,"no taps "+m);
+    }
+    public static void main(String[] args)throws Exception{
+        var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        var home=list(c("Tienda",100,225),c("Preparación",395,649),c("Inventario",925,649),c("Modo",1105,658),c("Clasificatoria",1360,638),gold(1364,633));
+        var a=step(p,home,1000,"Abrir Clasificatoria");check(a.control().x()>1200,"mode tile, not selector");
+        var room=list(c("Clasificatoria",320,35),c("Clasificatoria Flexible 5v5",1170,33),c("Comenzar Juego",579,575),gold(576,571));
+        step(p,room,3500,"Buscar partida");
+        var accept=list(c("26",769,300),c("9 / 10",771,344),c("Entrar",768,606),gold(766,603),c("Una vez en la batalla, no puedes descargar recursos adicionales",760,665));
+        step(p,accept,6000,"Aceptar partida");
+        var draft=list(c("Tiempo 00:30",164,42),c("Elige un héroe",768,292),c("Apariencias",1406,28),c("Dyrroth",1284,343),c("Fijar",1340,655),new Control("HUD/DYRROTH_PORTRAIT",1282,278));
+        var hero=step(p,draft,8500,"Seleccionar Dyrroth");check(hero.control().y()==278,"portrait instead of name");
+        var preview=list(c("Dyrroth",435,33),c("Dyrroth",1284,343),c("Fijar",1340,655),c("Apariencias",1406,28),gold(1338,655));
+        step(p,preview,11000,"Confirmar Dyrroth");
+        var locked=list(c("Dyrroth",435,33),c("Apariencias",1406,28),c("Desbloquear",1340,655),c("Tiempo 00:11",165,42),c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300));
+        wait(p,locked,13000,"locked draft");
+        var loading=list(c("40%",177,300),c("36%",364,300),c("35%",552,300),c("39%",740,300),c("Consejo: Después de los 18 minutos",760,344),c("Dyrroth",137,240),c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300));
+        wait(p,loading,16000,"loading");
+        wait(p,list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300)),17500,"false HUD during load");
+        var battle=list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300),new Control("MAP_ALLY_STRUCTURE",100,800),new Control("MAP_ENEMY_STRUCTURE",800,100));
+        check(p.gameplay(battle),"real battle");p.observeMatch();
+        var rank=list(c("Puntos de Ascenso",410,320),c("Puntos de Protección",1230,320),c("Continuar",1276,635),gold(1274,631));
+        step(p,rank,100000,"Volver al menú");
+        var award=list(c("Remontada Épica",299,522),c("Compartir",1270,590),c("Continuar",1362,640),gold(1360,637));
+        step(p,award,103000,"Volver al menú");
+        step(p,home,106000,"Abrir Clasificatoria");
+        step(p,room,109000,"Buscar partida");
+        var wrong=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        step(wrong,home,1000,"Abrir modos de juego");
+        var bare=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        check(bare.plan(list(c("Entrar",768,605)),1000,W,H)==null,"unrelated enter never clicked");
+        // Fallback when full-screen OCR misses the golden button label.
+        var q=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        step(q,list(c("Clasificatoria Flexible",1170,32),gold(576,571)),1000,"Buscar partida");
+        step(q,list(c("Una vez en la batalla, no puedes descargar recursos adicionales",760,665),gold(766,603)),3500,"Aceptar partida");
+        System.out.println("Actual UI sequence: home, mode, Comenzar Juego, Entrar, portrait, Fijar, locked, loading, combat, two results, repeat; gold fallback and mode safety OK");
+        if(args.length>0){
+            for(String arg:args){
+                var img=javax.imageio.ImageIO.read(new java.io.File(arg));var b=new java.awt.image.BufferedImage(384,Math.round(384f*img.getHeight()/img.getWidth()),java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var gg=b.createGraphics();gg.drawImage(img,0,0,b.getWidth(),b.getHeight(),null);gg.dispose();
+                int w=b.getWidth(),h=b.getHeight();int[] px=b.getRGB(0,0,w,h,null,0,w);
+                var found=LobbyVision.scan(px,w,h,img.getWidth(),img.getHeight());
+                System.out.println(arg+" "+found);
+            }
+        }
+    }
+}

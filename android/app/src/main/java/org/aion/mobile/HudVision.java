@@ -186,6 +186,7 @@ final class HudVision {
         Bitmap b=Bitmap.createScaledBitmap(source,384,h,true);
         try {
             HudVision v=new HudVision(b);
+            out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,source.getWidth(),source.getHeight()));
             int bw=Math.min(768,source.getWidth()),bh=Math.round((float)bw*source.getHeight()/source.getWidth());
             Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);

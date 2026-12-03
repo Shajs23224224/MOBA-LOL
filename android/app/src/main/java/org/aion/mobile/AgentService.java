@@ -388,23 +388,85 @@ public class AgentService extends AccessibilityService {
                 HudVision.add(copy,controls);
                 // Always OCR the lobby, even when accessibility has a partial button label.
                 // HUD false positives on hero portraits must not skip menu OCR.
-                if(lobby.inPlay()&&lobby.gameplay(controls)){
+                if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null){
                     readMission(copy);processVision(copy,controls,session);return;
                 }
-                if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-                ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
-                    copy.recycle();
-                    if(session!=generation)return;
-                    if(task.isSuccessful()) {
-                        screenText=task.getResult().getText();
-                        for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
-                            Rect r=line.getBoundingBox();if(r!=null)controls.add(new MatchPolicy.Control(
-                                MatchPolicy.normalize(line.getText()),r.centerX(),r.centerY()));
-                        }
-                    }
-                    decide(controls);
-                });
+                readLobby(copy,controls,session);
             }
+        });
+    }
+    private void readLobby(Bitmap copy,List<MatchPolicy.Control> controls,int session){
+        if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
+            if(session!=generation){copy.recycle();return;}
+            if(task.isSuccessful()){
+                screenText=task.getResult().getText();
+                for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
+                    Rect r=line.getBoundingBox();if(r!=null)controls.add(new MatchPolicy.Control(
+                        MatchPolicy.normalize(line.getText()),r.centerX(),r.centerY()));
+                }
+            }
+            int w=copy.getWidth(),h=copy.getHeight();
+            MatchPolicy.Control hero=null,gold=null;
+            for(MatchPolicy.Control c:controls){
+                if(c.label().equals("DYRROTH")&&c.x()>w*.73&&c.y()>h*.10&&c.y()<h*.85)hero=c;
+                if(c.label().equals("HUD/LOBBY_GOLD")&&(gold==null||c.barWidth()>gold.barWidth()))gold=c;
+            }
+            if(hero!=null){
+                int dw=Math.min(768,w),dh=Math.round(dw*h/(float)w);
+                Bitmap small=Bitmap.createScaledBitmap(copy,dw,dh,true);int[] pix=new int[dw*dh];
+                small.getPixels(pix,0,dw,0,0,dw,dh);
+                var portrait=LobbyVision.portrait(pix,dw,dh,w,h,hero);
+                if(portrait.label().startsWith("HUD/"))controls.add(portrait);
+                if(small!=copy)small.recycle();
+            }
+            if(gold==null){copy.recycle();decide(controls);return;}
+            // OCR the actual detected button in high contrast, cropping away the surrounding art.
+            final MatchPolicy.Control button=gold;
+            int radius=Math.max(12,(int)(button.barWidth()*.44)),halfH=Math.max(9,Math.round(h*.034f));
+            int left=Math.max(0,button.x()-radius),right=Math.min(w,button.x()+radius);
+            int top=Math.max(0,button.y()-halfH),bottom=Math.min(h,button.y()+halfH);
+            Bitmap crop=Bitmap.createBitmap(copy,left,top,right-left,bottom-top);
+            int cw=crop.getWidth(),ch=crop.getHeight();int[] pixels=new int[cw*ch];
+            crop.getPixels(pixels,0,cw,0,0,cw,ch);
+            for(int i=0;i<pixels.length;i++){
+                int p=pixels[i],r=p>>16&255,g=p>>8&255,b=p&255;
+                int l=(3*r+6*g+b)/10;pixels[i]=l>=145?0xffffffff:0xff000000;
+            }
+            Bitmap high=Bitmap.createBitmap(pixels,cw,ch,Bitmap.Config.ARGB_8888);
+            Bitmap enlarged=Bitmap.createScaledBitmap(high,Math.min(1280,cw*3),ch*3,true);
+            high.recycle();if(crop!=copy)crop.recycle();
+            ocr.process(InputImage.fromBitmap(enlarged,0)).addOnCompleteListener(buttonTask->{
+                enlarged.recycle();
+                if(session!=generation){copy.recycle();return;}
+                if(buttonTask.isSuccessful()){
+                    for(Text.TextBlock block:buttonTask.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
+                        String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z]+|[^A-Z]+$","");
+                        if(!label.isEmpty())controls.add(new MatchPolicy.Control(label,button.x(),button.y()));
+                    }
+                }
+                // The adjacent Mode tile has small white text; read separately when visible at the home screen.
+                boolean home=controls.stream().anyMatch(c->c.label().contains("INVENTARIO")||c.label().equals("TIENDA"));
+                if(home&&button.x()>w*.78&&button.y()>h*.80){
+                    int cx=button.x()-button.barWidth(),cy=button.y()+Math.round(h*.035f);
+                    int l=Math.max(0,cx-(int)(h*.09)),r=Math.min(w,cx+(int)(h*.09)),t=Math.max(0,cy-(int)(h*.055)),b=Math.min(h,cy+(int)(h*.055));
+                    if(r>l&&b>t){
+                        Bitmap modeCrop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
+                        Bitmap big=Bitmap.createScaledBitmap(modeCrop,modeCrop.getWidth()*3,modeCrop.getHeight()*3,true);
+                        if(modeCrop!=copy)modeCrop.recycle();copy.recycle();
+                        ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(modeTask->{
+                            big.recycle();if(session!=generation)return;
+                            if(modeTask.isSuccessful())for(Text.TextBlock block:modeTask.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
+                                String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z]+|[^A-Z]+$","");
+                                Rect bounds=line.getBoundingBox();
+                                if(bounds!=null&&label.matches("MODO|MODE"))controls.add(new MatchPolicy.Control(label,l+bounds.centerX()/3,t+bounds.centerY()/3));
+                            }
+                            decide(controls);
+                        });return;
+                    }
+                }
+                copy.recycle();decide(controls);
+            });
         });
     }
     private void actLobby(MatchPolicy.Move move){

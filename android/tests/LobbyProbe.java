@@ -25,7 +25,7 @@ final class LobbyProbe {
         check(l.plan(screen("Seleccionar héroe","Dyrroth","Confirmar héroe"),14000,1000,500)==null,"not lock without visual confirmation");
         action(l,screen("Seleccionar héroe","Dyrroth seleccionado","Confirmar héroe"),15000,"Confirmar Dyrroth");
         check(!l.gameplay(screen("Seleccionar héroe","Joystick","Attack","Player")),"draft overrides false HUD");
-        check(l.gameplay(screen("Joystick","Attack","Player")),"confirmed gameplay");
+        var hud=screen("Joystick","Attack","Player");hud.add(new Control("MAP_ALLY_STRUCTURE",100,800));hud.add(new Control("MAP_ENEMY_STRUCTURE",800,100));check(l.gameplay(hud),"confirmed gameplay");
         l.observeMatch();
         action(l,screen("Victoria","Continuar"),18000,"Volver al menú");
         var solo=new LobbyPolicy(LobbyPolicy.Mode.MANUAL,false);
