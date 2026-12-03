@@ -20,6 +20,7 @@ public class AgentService extends AccessibilityService {
     private MatchStrategy strategy;
     private Navigation navigation;
     private CuriousExplorer explorer;
+    private final CombatBalance balance=new CombatBalance();
     private int gestureFailures;private boolean compatibleGestures;
     private Runnable saveTactical;
     private android.util.AtomicFile brainFile;
@@ -117,7 +118,7 @@ public class AgentService extends AccessibilityService {
         saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
             .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
-        strategy=new MatchStrategy(memory);navigation=new Navigation();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;
+        strategy=new MatchStrategy(memory);navigation=new Navigation();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
@@ -184,6 +185,7 @@ public class AgentService extends AccessibilityService {
             }
         }
         TargetSafety.sanitize(controls,width);
+        learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
@@ -197,13 +199,11 @@ public class AgentService extends AccessibilityService {
         learner.result(controls,state,now);
         learner.observe(state,now);
         MatchPolicy.Move baseline=policy.decide(controls,now);
-        OnlinePolicy.Choice choice=learner.choose(baseline,controls,state);
-        choice=strategy.choose(choice,controls,state,now);
-        if(choice==null || !choice.move().name().matches("Regresar a base|Compra recomendada")){
-            var exploration=explorer.plan(controls,state,now);if(exploration!=null)choice=exploration;
-        }
+        OnlinePolicy.Choice micro=learner.choose(baseline,controls,state,now);
+        OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
+        OnlinePolicy.Choice choice=balance.choose(micro,macro,controls,state,learner.tactics,explorer,now);
         if(choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
-                && state.enemy()!=null && state.distance()>=0 && state.distance()<.19){
+                && state.enemy()!=null && state.distance()>=0 && state.distance()<.12 && !learner.tactics.threatened(now) && !learner.tactics.retreat(now)){
             OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
             if(trial!=null)choice=trial;
         }
@@ -266,7 +266,7 @@ public class AgentService extends AccessibilityService {
     private void finished(OnlinePolicy.Choice choice,int session,boolean stick){
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
-        gestureFailures=0;policy.completed(m,now);learner.completed(choice,now);strategy.completed(choice);navigation.completed(m);explorer.completed(choice);
+        gestureFailures=0;policy.completed(m,now);learner.completed(choice,now);strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
         later(m.name().equals("Regresar a base")?8500:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
@@ -307,7 +307,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label());
+        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label());
         final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){

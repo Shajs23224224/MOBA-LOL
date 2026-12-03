@@ -39,7 +39,7 @@ final class Navigation {
             double x=c.x()/1000.,y=c.y()/1000.;
             double heading=x*m.dx()+y*m.dy();
             if(!avoiding&&heading<-.15)continue;
-            double score=Math.max(-40,Math.min(40,c.barWidth()))+heading*(choice.arm().equals("explore")?100:65);
+            double score=Math.max(-40,Math.min(40,c.barWidth()))+heading*((choice.arm().equals("explore")||choice.arm().equals("hunt"))?100:65);
             if(haveHeading && !avoiding)score+=24*(x*lastHeadingX+y*lastHeadingY);
             if(avoiding)score+=75*side*(blockedX*y-blockedY*x)-50*(blockedX*x+blockedY*y);
             if(score>best){best=score;selected=c;}

@@ -36,6 +36,7 @@ final class OnlinePolicy {
     final CombatNetwork combat=new CombatNetwork();
     final TacticalExperts experts=new TacticalExperts();
     final AdaptiveBrain brain=new AdaptiveBrain();
+    final CombatTactics tactics;
     Runnable checkpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
@@ -43,11 +44,11 @@ final class OnlinePolicy {
     private Choice pending;
     private long completedAt;
     int updates;
-    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);}
+    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);}
     void completed(Choice action,long now){
         discovery.completed(action,now);
-        brain.completed(action);
-        if(action.arm.equals("probe") || action.arm.equals("explore") || action.arm.startsWith("macro/")){pending=null;return;}
+        brain.completed(action);tactics.completed(action,now);
+        if(action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
             recent.addLast(new Recent(action.key(),now));
@@ -83,7 +84,8 @@ final class OnlinePolicy {
         updates++;
     }
     private void add(List<Choice> choices,Move m,String arm,State s){choices.add(new Choice(m,arm,s));}
-    Choice choose(Move initial,List<Control> controls,State s){
+    Choice choose(Move initial,List<Control> controls,State s){return choose(initial,controls,s,System.nanoTime()/1000000);}
+    Choice choose(Move initial,List<Control> controls,State s,long now){
         if(initial==null)return null;
         List<Choice> options=new ArrayList<>();
         if(!inMatch(s.stage)){
@@ -101,15 +103,19 @@ final class OnlinePolicy {
                 }
             }
             Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
-            if(attack!=null && s.enemy!=null && (s.distance()<0 || s.distance()<.16))
+            if(attack!=null && s.enemy!=null && tactics.inRange("attack",s,.16f)&&tactics.ready("attack",now))
                 add(options,new Move("Ataque básico",attack,0,0,80),"attack",s);
             if(s.enemy!=null && (s.distance()<0 || s.distance()<.19))for(int i=1;i<=3;i++){
                 Control skill=get(controls,"HABILIDAD "+i,"SKILL "+i);
-                if(skill!=null)add(options,new Move("Usar habilidad "+i,skill,0,0,90),"skill"+i,s);
+                if(skill!=null&&tactics.ready("skill"+i,now)&&tactics.inRange("skill"+i,s,.19f))add(options,new Move("Usar habilidad "+i,skill,0,0,90),"skill"+i,s);
             }
         }
         if(inMatch(s.stage) && s.enemy!=null && (s.distance()<0 || s.distance()<.19))discovery.options(options,controls,s);
-        if(options.isEmpty())return new Choice(initial,"fixed",s);
+        if(inMatch(s.stage)&&s.enemy!=null){
+            options.removeIf(c->(c.arm.startsWith("aim/")||c.arm.startsWith("cast/"))&&(!tactics.ready(c.arm,now)||!tactics.inRange(c.arm,s,.19f)));
+            tactics.addMovement(options,controls,s,now);
+        }
+        if(options.isEmpty())return inMatch(s.stage)&&s.enemy!=null?null:new Choice(initial,"fixed",s);
         long total=0;
         for(Choice c:options)total+=memory.read(c.key()).visits;
         double[] scores=new double[options.size()];int idx=0;
@@ -118,6 +124,7 @@ final class OnlinePolicy {
             double score=e.value+.43*Math.sqrt(Math.log(total+2)/(1.+e.visits));
             if(CombatNetwork.supports(c))score+=.35*combat.predict(c)+.30*tactical.preference(c)+.35*experts.predict(c);
             if(c.move.control().equals(initial.control()))score+=.035;
+            score+=tactics.bonus(c,now);
             scores[idx++]=score;
         }
         return brain.select(options,scores);
@@ -144,7 +151,10 @@ final class OnlinePolicy {
             boolean move=action.arm.startsWith("move");
             boolean health=before.enemy!=null && before.enemy.barWidth()>0 && after.enemy.barWidth()>0;
             if(!move && !health)return;
-            reward=move?Math.max(-1,Math.min(1,(before.distance()-after.distance())*14)):0;
+            double delta=before.distance()-after.distance();
+            reward=move?Math.max(-1,Math.min(1,delta*14)):0;
+            if(action.arm.equals("moveBack"))reward=Math.max(-1,Math.min(1,-delta*10));
+            if(action.arm.startsWith("moveKite"))reward=Math.max(-.4,Math.min(.2,-Math.abs(delta)*4));
             if(health)reward+=change(before.enemy.barWidth(),after.enemy.barWidth());
             if(before.player.barWidth()>0 && after.player.barWidth()>0)
                 reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
@@ -152,6 +162,7 @@ final class OnlinePolicy {
         }
         Estimate old=memory.read(action.key());
         float rate=Math.max(.16f,1f/(1+old.visits));
+        tactics.outcome(action,after);
         if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);}
         if(AdaptiveBrain.supports(action)){brain.observe(action,after,reward);neuralUpdates++;checkpoint.run();}
         update(action.key(),reward,rate);
