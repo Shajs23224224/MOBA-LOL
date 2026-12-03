@@ -8,6 +8,7 @@ import static org.aion.mobile.MatchPolicy.*;
 final class DyrrothTactics {
     private final OnlinePolicy.Memory memory;
     CombatPredictor predictor;
+    private final CombatSequence sequence=new CombatSequence();
     private final long[] castAt={-60000,-60000,-60000,-60000};
     private final boolean[] dark=new boolean[4],effectSeen=new boolean[4];
     private final int[] streak=new int[4];
@@ -24,6 +25,7 @@ final class DyrrothTactics {
     private final IdentityHashMap<OnlinePolicy.Choice,String> keys=new IdentityHashMap<>();
     DyrrothTactics(OnlinePolicy.Memory memory){this.memory=memory;}
     boolean active(){return active;}
+    boolean targetLocked(long now){return active&&(phase==2||firstDash!=null||waiting(now));}
     boolean waiting(long now){return casting(now)||active&&pending!=null&&slot(pending.choice.arm())>0&&phase!=2&&now-pending.time<(slot(pending.choice.arm())==3?1000:700);}
     boolean casting(long now){return active&&now<windupUntil;}
     String status(){return status;}
@@ -130,6 +132,7 @@ final class DyrrothTactics {
     }
     private void add(List<OnlinePolicy.Choice> cs,List<Double> scores,OnlinePolicy.Choice c,String ctx,String variant,double score){
         String k=ctx+c.arm()+"/"+variant;var e=memory.read(k);
+        if(predictor!=null&&variant.startsWith("dash")&&e.visits()==0){var old=memory.read(ctx+c.arm()+"/dash");if(old.visits()>0)score+=.65*old.value();}
         keys.put(c,k);cs.add(c);scores.add(score+.9*e.value()+.18/Math.sqrt(1+e.visits()));
     }
     OnlinePolicy.Choice choose(OnlinePolicy.Choice fallback,List<Control> controls,OnlinePolicy.State s,long now,CombatTactics generic,CombatNetwork net){
@@ -152,10 +155,10 @@ final class DyrrothTactics {
         if(predictor!=null)finish=finish||predictor.finish();
         if(ready(2,now)&&phase==2&&d<.16)add(cs,scores,make(s,2,"skill2b","Dyrroth · golpe fatal (S2½)",predictor==null?.08:predictor.lead(2),false),ctx,"recast",2.9);
         if(ready(2,now)&&phase==0&&d<=.18&&d>=.025)
-            add(cs,scores,make(s,2,"skill2","Dyrroth · paso espectral",predictor==null?.13:predictor.lead(1),false),ctx,"dash",1.6+(empowered?.55:0)+(d>.08?.35:0)-(debuff?.9:0));
+            for(double lead:(predictor==null?new double[]{.13}:predictor.leads(1)))add(cs,scores,make(s,2,"skill2","Dyrroth · paso espectral",lead,false),ctx,predictor==null?"dash":"dash"+Math.round(lead*20),1.6+(empowered?.55:0)+(d>.08?.35:0)-(debuff?.9:0));
         if(ready(1,now)&&d<=(empowered?.16:.13))
             for(double lead:(predictor==null?new double[]{.08,.22,.05,.15}:predictor.leads(0)))add(cs,scores,make(s,1,"skill1","Dyrroth · ráfaga dirigida",lead,false),ctx,"lead"+(predictor==null?lead:Math.round(lead*20)/20.),1.45+(debuff?.75:0)+(empowered?.35:0)-(phase==2?.6:0));
-        if(ready(3,now)&&d<=.125&&(finish||debuff)&&Math.hypot(vx,vy)<.19){
+        if(ready(3,now)&&d<=.125&&(finish||debuff)&&(predictor!=null||Math.hypot(vx,vy)<.19)){
             for(double lead:(predictor==null?new double[]{.25,.45,.20,.35}:predictor.leads(3)))add(cs,scores,make(s,3,"skill3","Dyrroth · golpe abismal predictivo",lead,false),ctx,"lead"+(predictor==null?lead:Math.round(lead*20)/20.),1.15+(finish?1.45:0)+(debuff?.65:0)-(phase==2?.8:0));
         }
         Control atk=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
@@ -172,23 +175,47 @@ final class DyrrothTactics {
                 // Reposition rather than idle during cooldowns, and maintain range
                 // instead of walking straight into a moving opponent.
                 float dx=(float)(p[0]/n),dy=(float)(p[1]/n);
-                for(int side:new int[]{-1,1}){
-                    float x=dx*.45f-dy*side*.89f,y=dy*.45f+dx*side*.89f;
-                    add(cs,scores,new OnlinePolicy.Choice(new Move("Dyrroth · flanqueo táctico",stick,x,y,320),"move320",s),ctx,"flank"+side,d<.07?.42:.18);
+                for(int side:new int[]{-1,1})for(int angle:new int[]{35,65,95}){
+                    float cos=(float)Math.cos(Math.toRadians(angle)),sin=(float)Math.sin(Math.toRadians(angle));
+                    float x=dx*cos-dy*side*sin,y=dy*cos+dx*side*sin;
+                    add(cs,scores,new OnlinePolicy.Choice(new Move("Dyrroth · flanqueo táctico",stick,x,y,320),"move320",s),ctx,"flank"+side+"/"+angle,d<.07?.42:.18);
                 }
+                if(predictor.pressure()>.30)add(cs,scores,new OnlinePolicy.Choice(new Move("Dyrroth · retirada táctica",stick,-dx,-dy,380),"move320",s),ctx,"reset",.15+predictor.pressure());
             }
+        }
+        if(predictor!=null&&!cs.isEmpty()){
+            // Cheap robust geometry screens all 40 aim proposals per skill.
+            // Only four per action reach expensive world-model/sequence inference.
+            final List<OnlinePolicy.Choice> all=cs;final List<Double> priors=scores;
+            List<Integer> ids=new ArrayList<>();for(int i=0;i<all.size();i++)ids.add(i);
+            double[] geometry=new double[all.size()];for(int i=0;i<geometry.length;i++)geometry[i]=predictor.geometry(all.get(i));
+            ids.sort((i,j)->Double.compare(priors.get(j)+2*geometry[j],priors.get(i)+2*geometry[i]));
+            int[] count=new int[6];cs=new ArrayList<>();scores=new ArrayList<>();
+            for(int i:ids){var c=all.get(i);int a=CombatPredictor.action(c.arm());int k=a<0?5:a;
+                if((a==0||a==1||a==3)&&geometry[i]<.32)continue;
+                if(a<0&&!walkable(c,controls))continue;
+                if(count[k]++>=(k==5?8:4))continue;
+                cs.add(c);scores.add(priors.get(i));}
         }
         if(cs.isEmpty())return fallback!=null&&!TargetSafety.offensive(fallback)?fallback:null;
         int best=0;double value=-Double.MAX_VALUE;
         double[] planning=brain==null?new double[cs.size()]:brain.tacticalBonuses(cs);
-        for(int i=0;i<cs.size();i++){int a=CombatPredictor.action(cs.get(i).arm());if(predictor!=null&&(a==0||a==1||a==3)&&predictor.geometry(cs.get(i))<.32)continue;double v=scores.get(i)+.24*net.predict(cs.get(i))+planning[i]+(predictor==null?0:predictor.bonus(cs.get(i),debuff,phase==2,ready(1,now),ready(3,now)))+(experts==null?0:.24*experts.predict(cs.get(i)));if(v>value){best=i;value=v;}}
+        int availability=(ready(1,now)?1:0)|(ready(2,now)&&phase==0?2:0)|(ready(2,now)&&phase==2?4:0)|(ready(3,now)?8:0)|(atk!=null&&generic.timing.ready("attack",now)?16:0);
+        double[] combos=predictor==null?new double[cs.size()]:sequence.rank(cs,predictor,debuff,phase==2,availability);
+
+        for(int i=0;i<cs.size();i++){int a=CombatPredictor.action(cs.get(i).arm());if(predictor!=null&&(a==0||a==1||a==3)&&predictor.geometry(cs.get(i))<.32)continue;double v=scores.get(i)+.24*net.predict(cs.get(i))+planning[i]+combos[i]+(predictor==null?0:predictor.bonus(cs.get(i),debuff,phase==2,ready(1,now),ready(3,now)))+(experts==null?0:.24*experts.predict(cs.get(i)));if(v>value){best=i;value=v;}}
         return value==-Double.MAX_VALUE?(fallback!=null&&!TargetSafety.offensive(fallback)?fallback:null):cs.get(best);
+    }
+    private boolean walkable(OnlinePolicy.Choice c,List<Control> controls){
+        Control best=null;double align=-2;
+        for(Control p:controls)if(p.label().startsWith("PATH/")){double a=(p.x()*c.move().dx()+p.y()*c.move().dy())/1000.;if(a>align){align=a;best=p;}}
+        return best==null||best.barWidth()>=-25;
     }
     void completed(OnlinePolicy.Choice c,long now){
         if(!active||c.before().player()==null)return;
         // A mobility cast has a real shared S2 cooldown even without an enemy.
         if(c.arm().equals("skill2dodge")||c.arm().equals("skill2travel")){
-            castAt[2]=now;dark[2]=false;effectSeen[2]=false;streak[2]=0;phase=0;firstDash=null;recastUntil=0;lastOffense=now;previous=c.arm();pending=null;return;
+            if(predictor!=null)predictor.committed(c,now);castAt[2]=now;dark[2]=false;effectSeen[2]=false;streak[2]=0;phase=0;firstDash=null;recastUntil=0;lastOffense=now;previous=c.arm();pending=null;return;
         }
         if(c.before().enemy()==null)return;
         if(predictor!=null)predictor.committed(c,now);

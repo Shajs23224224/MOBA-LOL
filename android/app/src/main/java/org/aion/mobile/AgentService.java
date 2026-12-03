@@ -328,7 +328,7 @@ public class AgentService extends AccessibilityService {
         teamStatus="Rivales visibles: "+redBars+" · Torres enemigas (mapa): "+redTowers
             +" · Círculo verde: "+(mapSelf==null?"sin posición confirmada":(mapSelf.x()/10)+"%, "+(mapSelf.y()/10)+"%");
         learner.tactics.track(controls,width,now);
-        OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now);
+        OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,learner.dyrroth.active()||lobby.dyrrothConfirmed(),learner.dyrroth.targetLocked(now));
         teamStatus+=" · Seguimiento: "+targetTracker.status();
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
@@ -600,7 +600,7 @@ public class AgentService extends AccessibilityService {
     private void failedGesture(int session){
         if(session==generation){held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null)learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(1600,350L*(1L<<Math.min(3,gestureFailures))));}
     }
-    private void act(OnlinePolicy.Choice choice){try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
+    private void act(OnlinePolicy.Choice choice){if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
     private void sendAction(OnlinePolicy.Choice choice){
         MatchPolicy.Move m=choice.move();
         if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}

@@ -34,7 +34,7 @@ final class CombatPredictionProbe {
         var restored=new AdaptiveBrain();check(restored.restore(b.snapshot())&&restored.combatPrediction.samples()==502,"persistent predictor checkpoint");
         check(Math.abs(restored.combatPrediction.forward(x,new float[CombatPredictor.H])[0]-good[0])<1e-6,"weights restored");
         // Rebuild an authentic 0.40 payload and validate migration.
-        byte[] old=Arrays.copyOf(b.snapshot(),b.snapshot().length-8-4*(p.weights.length+2*CombatPredictor.A));
+        byte[] old=Arrays.copyOf(b.snapshot(),b.snapshot().length-8-p.serializedBytes());
         old[3]=0x34;CRC32 crc=new CRC32();crc.update(old);
         var bytes=new ByteArrayOutputStream();bytes.write(old);new DataOutputStream(bytes).writeLong(crc.getValue());
         var migrated=new AdaptiveBrain();check(migrated.restore(bytes.toByteArray())&&migrated.combatPrediction.samples()==0,"0.40 checkpoint migration");

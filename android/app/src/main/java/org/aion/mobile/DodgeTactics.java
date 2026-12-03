@@ -2,9 +2,10 @@ package org.aion.mobile;
 import java.util.*;
 import static org.aion.mobile.MatchPolicy.*;
 
-/** Predict short-horizon closest approach of tracked effects, rank 32 escape headings
+/** Predict short-horizon closest approach of tracked effects, rank 80 escape headings
  * by clearance, walkability, tower safety, and observed outcomes. */
 final class DodgeTactics {
+    static final int HEADINGS=80;
     private record Track(String type,double x,double y,double vx,double vy,double radius,int frames,long time){}
     private record Risk(Track t,double time,double clearance){}
     private record Trial(String key,int hp,long time){}
@@ -52,6 +53,8 @@ final class DodgeTactics {
             risks.add(new Risk(tr,time,clearance));urgency=Math.min(urgency,time);
         }
         tracks=next;
+        risks.sort(Comparator.comparingDouble(Risk::time).thenComparingDouble(Risk::clearance));
+        if(risks.size()>6)risks=new ArrayList<>(risks.subList(0,6));
         if(!risks.isEmpty()){
             lastThreat=now;lastRisks=new ArrayList<>(risks);clearFrames=0;
             double clearance=risks.stream().mapToDouble(Risk::clearance).min().orElse(-1);
@@ -72,21 +75,21 @@ final class DodgeTactics {
         status=urgent()?String.format(Locale.ROOT,"Amenaza estimada %.0f ms · salida %d",urgency*1000,steps):"Sin amenaza confirmada";
     }
     private double score(double x,double y,double travel,boolean dash,TowerTactics tower,List<Control> controls){
-        double min=1;
+        double min=1,sum=0;
         for(Risk risk:risks){
             Track t=risk.t;boolean projectile=t.type.endsWith("PROJECTILE");
             double horizon=projectile?Math.max(.40,Math.min(.95,risk.time+.22)):.85;
-            var prediction=EvasionForecast.evaluate(t.x,t.y,projectile?t.vx:0,projectile?t.vy:0,t.radius,x,y,dash,projectile,latency,horizon);
+            var prediction=EvasionForecast.robust(t.x,t.y,projectile?t.vx:0,projectile?t.vy:0,t.radius,x,y,dash,projectile,latency,horizon);
             double d=prediction.clearance()-.055*prediction.exposure();
             if(!projectile)d-=.035*prediction.exitTime();
             else {double speed=Math.hypot(t.vx,t.vy);if(speed>.001)d+=.025*Math.abs(x*t.vy-y*t.vx)/speed;}
-            min=Math.min(min,d);
+            min=Math.min(min,d);sum+=d;
         }
         double heading=0;Control closest=null;double align=-2;
         for(Control p:controls)if(p.label().startsWith("PATH/")){double a=(p.x()*x+p.y()*y)/1000.;if(a>align){align=a;closest=p;}}
         if(closest!=null){if(closest.barWidth()<-25)return -100;heading=closest.barWidth()/450.;}
         if(!tower.safeDirection(x,y,dash))return -100;
-        return min*10+heading;
+        return (min*.85+.15*sum/Math.max(1,risks.size()))*10+heading;
     }
     OnlinePolicy.Choice choose(List<Control> controls,OnlinePolicy.State s,long now,DyrrothTactics dyrroth,TowerTactics tower){
         if(risks.isEmpty()||now-lastDodge<100||s.player()==null)return null;
@@ -94,8 +97,8 @@ final class DodgeTactics {
         Risk nearest=risks.stream().min(Comparator.comparingDouble(Risk::time)).orElseThrow();
         String kind=nearest.t.type.substring(7).toLowerCase(Locale.ROOT);
         double best=-100,bx=0,by=0,walkBest=-100,wx=0,wy=0;boolean useDash=false;
-        for(int i=0;i<32;i++){
-            double x=Math.cos(i*Math.PI/16),y=Math.sin(i*Math.PI/16);
+        for(int i=0;i<HEADINGS;i++){
+            double x=Math.cos(i*2*Math.PI/HEADINGS),y=Math.sin(i*2*Math.PI/HEADINGS);
             for(int m=0;m<2;m++){
                 boolean dash=m==1;if(dash&&(!dyrroth.mobilityReady(now)||urgency>.65)||!dash&&stick==null)continue;
                 double impact=nearest.t.type.endsWith("PROJECTILE")?Math.max(.12,Math.min(.65,nearest.time)):.65;
@@ -114,9 +117,9 @@ final class DodgeTactics {
         if(best<=-90&&stick!=null){
             // All terrain samples may look obstructed. Try the safest tower-compatible local heading
             // instead of freezing; the next observation can reject it if it makes no progress.
-            for(int i=0;i<32;i++){double x=Math.cos(i*Math.PI/16),y=Math.sin(i*Math.PI/16);
+            for(int i=0;i<HEADINGS;i++){double x=Math.cos(i*2*Math.PI/HEADINGS),y=Math.sin(i*2*Math.PI/HEADINGS);
                 if(!tower.safeDirection(x,y,false))continue;
-                double value=0;for(Risk r:risks)value+=Math.hypot(r.t.x-x*.04,r.t.y-y*.04)-r.t.radius;
+                double value=1;for(Risk r:risks)value=Math.min(value,Math.hypot(r.t.x-x*.04,r.t.y-y*.04)-r.t.radius);
                 if(value>best){best=value;bx=x;by=y;useDash=false;}
             }
         }
