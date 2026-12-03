@@ -48,6 +48,11 @@ public class SessionActivity extends Activity {
         box.addView(settings);
         settings.setText("Abrir accesibilidad de Android");
         settings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        Button gestureTest=new Button(this);gestureTest.setText("PRUEBA REAL DE GESTOS (ANDROID)");box.addView(gestureTest);
+        gestureTest.setOnClickListener(v->{
+            if(AgentService.running()){AgentService.status="Detén AION antes de probar los gestos.";return;}
+            startActivity(new Intent(this,GestureTestActivity.class));
+        });
         TextView modeLabel=new TextView(this);modeLabel.setText("Modo de juego automático");box.addView(modeLabel);
         modes=new Spinner(this);
         LobbyPolicy.Mode[] available=LobbyPolicy.Mode.values();String[] titles=new String[available.length];

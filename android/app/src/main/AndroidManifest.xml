@@ -10,6 +10,7 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/agent_service"/>
         </service>
+        <activity android:name=".GestureTestActivity" android:exported="false"/>
         <activity android:name=".SessionActivity" android:exported="false"/>
         <activity android:name=".CognitiveActivity" android:exported="false"/>
         <activity android:name=".LabActivity" android:exported="false"/>
