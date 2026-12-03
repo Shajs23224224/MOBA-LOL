@@ -24,7 +24,7 @@ final class TacticalExperts {
         if(a.startsWith("move"))return 1;
         if(a.equals("attack"))return 2;
         if(a.equals("skill1"))return 3;
-        if(a.equals("skill2"))return 4;
+        if(a.startsWith("skill2"))return 4;
         if(a.startsWith("skill"))return 5;
         if(a.startsWith("aim"))return 6;
         return 7;

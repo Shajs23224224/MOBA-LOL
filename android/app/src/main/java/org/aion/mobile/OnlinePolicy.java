@@ -38,6 +38,7 @@ final class OnlinePolicy {
     final TacticalExperts experts=new TacticalExperts();
     final AdaptiveBrain brain=new AdaptiveBrain();
     final CombatTactics tactics;
+    final DyrrothTactics dyrroth;
     Runnable checkpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
@@ -45,9 +46,9 @@ final class OnlinePolicy {
     private Choice pending;
     private long completedAt;
     int updates;
-    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);}
+    OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);dyrroth=new DyrrothTactics(memory);}
     void completed(Choice action,long now){
-        discovery.completed(action,now);
+        discovery.completed(action,now);dyrroth.completed(action,now);
         brain.completed(action);tactics.completed(action,now);
         if(action.arm.equals("upgrade") || action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;

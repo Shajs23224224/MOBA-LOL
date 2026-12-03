@@ -190,6 +190,7 @@ final class HudVision {
             Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            List<MatchPolicy.Control> heroSkills=DyrrothVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             List<MatchPolicy.Control> upgrades=UpgradeVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             if(battle!=source)battle.recycle();
             MatchPolicy.Control self=MatchPolicy.get(entities,"PLAYER");
@@ -202,6 +203,7 @@ final class HudVision {
             if(stick==null && attack==null)return;
             out.addAll(entities);
             out.addAll(upgrades);
+            out.addAll(heroSkills);
             if(attack!=null)v.icons(source,attack,out);
             out.removeIf(c->c.label().startsWith("ICON/")&&upgrades.stream().anyMatch(u->Math.hypot(c.x()-u.x(),c.y()-u.y())<source.getHeight()*.047));
             if(player!=null)v.terrain(player,source,out);

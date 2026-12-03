@@ -319,6 +319,7 @@ public class AgentService extends AccessibilityService {
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
         learner.tactics.timing.observe(controls,state,now);
+        learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
         upgrades.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
@@ -346,13 +347,17 @@ public class AgentService extends AccessibilityService {
         OnlinePolicy.Choice micro=learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
         OnlinePolicy.Choice choice=balance.choose(micro,macro,controls,state,learner.tactics,explorer,now);
-        if(choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
+        if(!learner.dyrroth.active()&&choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
                 && state.enemy()!=null && state.distance()>=0 && state.distance()<.12 && !learner.tactics.threatened(now) && !learner.tactics.retreat(now)){
             OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
             if(trial!=null&&learner.tactics.timing.canProbe(trial.move().control(),now)&&(!TargetSafety.offensive(choice)||!learner.tactics.timing.urgent(now)))choice=trial;
         }
+        if(learner.dyrroth.active()){
+            if(learner.dyrroth.casting(now)){releaseStick();report(learner.dyrroth.status()+" · ejecutando definitiva");later(260);return;}
+            choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat);
+        }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
-        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||state.enemy()!=null&&state.distance()<.12);
+        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
         if(upgrade!=null)choice=upgrade;
         choice=navigation.steer(choice,controls,state);
         if(choice!=null){act(choice);return;}
@@ -360,7 +365,7 @@ public class AgentService extends AccessibilityService {
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
         detected+=" · ataque "+(MatchPolicy.get(controls,"ATTACK")==null?"no":"sí");
         detected+=" · héroe enemigo "+(state.enemy()==null?"no":"sí")+" · minimapa "+(MatchPolicy.get(controls,"MAP_SELF")==null?"sin posición":"localizado");
-        report(detected+" · "+controls.size()+" señales");
+        report(detected+" · "+controls.size()+" señales · "+learner.dyrroth.status());
         releaseStick();later(250);
     }
     @android.annotation.TargetApi(30)
@@ -438,10 +443,10 @@ public class AgentService extends AccessibilityService {
         MatchPolicy.Move m=choice.move();
         if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}
         final int session=generation;
-        int sw=getResources().getDisplayMetrics().widthPixels,sh=getResources().getDisplayMetrics().heightPixels;
+        int sw=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels,sh=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
         float x=Math.max(1,Math.min(sw-2,m.control().x())),y=Math.max(1,Math.min(sh-2,m.control().y()));
         boolean stick=m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
-        float radius=Math.min(getResources().getDisplayMetrics().widthPixels,getResources().getDisplayMetrics().heightPixels)*.07f;
+        float radius=Math.min(sw,sh)*(m.name().startsWith("Dyrroth")&&!stick?.12f:.07f);
         GestureDescription.Builder builder=new GestureDescription.Builder();
         Path path=new Path();
         int holdMs=0;
@@ -468,7 +473,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed());
+        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){

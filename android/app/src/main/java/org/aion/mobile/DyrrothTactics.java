@@ -1,0 +1,169 @@
+package org.aion.mobile;
+
+import java.util.*;
+import static org.aion.mobile.MatchPolicy.*;
+
+/** Hero-specific receding-horizon controller. Every decision re-scores feasible actions
+ * from current observations and persistent, context-conditioned experience. */
+final class DyrrothTactics {
+    private final OnlinePolicy.Memory memory;
+    private final long[] castAt={-60000,-60000,-60000,-60000};
+    private final boolean[] dark=new boolean[4],effectSeen=new boolean[4];
+    private final int[] streak=new int[4];
+    private final Control[] buttons=new Control[4];
+    private final int[] sig={-1,-1,-1,-1};
+    private record Trial(OnlinePolicy.Choice choice,String key,long time,int hp,int signature,double distance,int phase){}
+    private Trial pending,firstDash;
+    private long recastUntil,defenseUntil,windupUntil,lastBasic=-10000,lastOffense=-10000;
+    private int proof,phase,basicParity,rage=-1,hp=-1,updates,confirmed;
+    private int peakEnemy;private Control enemy,player;private long seen;
+    private double vx,vy;private boolean active;
+    private String previous="start",status="Perfil Dyrroth en espera";
+    private final IdentityHashMap<OnlinePolicy.Choice,String> keys=new IdentityHashMap<>();
+    DyrrothTactics(OnlinePolicy.Memory memory){this.memory=memory;}
+    boolean active(){return active;}
+    boolean casting(long now){return active&&now<windupUntil;}
+    String status(){return status;}
+    private static int clamp(int v,int min,int max){return Math.max(min,Math.min(max,v));}
+    private static boolean near(Control a,Control b,int w){return a!=null&&b!=null&&Math.hypot(a.x()-b.x(),a.y()-b.y())<w*.095;}
+    private static boolean cooldownText(List<Control> controls,Control c,int w){
+        if(c==null)return false;
+        for(Control t:controls)if(t.label().matches("TEXT/[0-9]{1,2}(\\.[0-9])?")&&Math.hypot(c.x()-t.x(),c.y()-t.y())<w*.018)return true;
+        return false;
+    }
+    private void reset(){
+        active=false;proof=phase=basicParity=peakEnemy=0;rage=hp=-1;pending=firstDash=null;recastUntil=defenseUntil=windupUntil=0;
+        Arrays.fill(castAt,-60000);Arrays.fill(dark,false);Arrays.fill(effectSeen,false);Arrays.fill(streak,0);Arrays.fill(buttons,null);Arrays.fill(sig,-1);
+        enemy=player=null;seen=0;vx=vy=0;lastBasic=lastOffense=-10000;previous="start";keys.clear();
+    }
+    void observe(List<Control> controls,OnlinePolicy.State s,long now,boolean verifiedHero){
+        if(!inMatch(s.stage())){reset();status="Perfil Dyrroth en espera";return;}
+        Control resource=get(controls,"HUD/RAGE_PERCENT"),health=get(controls,"HUD/HP_PERCENT");
+        rage=resource==null?-1:clamp(resource.barWidth(),0,100);hp=health==null?-1:health.barWidth();
+        int observed=0;
+        for(int i=1;i<=3;i++){
+            Control slot=get(controls,"HUD/DYRROTH_SLOT/"+i),ready=get(controls,"HUD/DYRROTH_READY/"+i);
+            Control explicit=get(controls,"SKILL "+i,"HABILIDAD "+i),pattern=get(controls,"HUD/DYRROTH_SIG/"+i);
+            if(slot!=null)observed++;
+            boolean available=(ready!=null||explicit!=null&&slot==null)&&!cooldownText(controls,slot!=null?slot:explicit,s.screenWidth());
+            buttons[i]=available?(ready!=null?ready:explicit):null;
+            sig[i]=pattern==null?-1:pattern.barWidth();
+            streak[i]=available?Math.min(4,streak[i]+1):0;
+            if(!available&&slot!=null&&now-castAt[i]<40000)dark[i]=true;
+        }
+        // Prefer selection confirmation; otherwise require repeated visual evidence of the purple arc and rage.
+        if(verifiedHero||observed>=2&&rage>=0)proof=Math.min(4,proof+1);else if(!active)proof=0;
+        active=active||verifiedHero||proof>=2;
+        if(!active){status="Perfil Dyrroth sin confirmar";return;}
+        boolean same=near(enemy,s.enemy(),s.screenWidth())&&near(player,s.player(),s.screenWidth());
+        if(same&&now>seen&&now-seen<=1400){
+            double dt=(now-seen)/1000.,w=s.screenWidth();
+            vx=Math.max(-.20,Math.min(.20,((s.enemy().x()-s.player().x())-(enemy.x()-player.x()))/w/dt));
+            vy=Math.max(-.20,Math.min(.20,((s.enemy().y()-s.player().y())-(enemy.y()-player.y()))/w/dt));
+            peakEnemy=Math.max(peakEnemy,s.enemy().barWidth());
+        }else{vx=vy=0;peakEnemy=s.enemy()==null?0:s.enemy().barWidth();if(enemy!=null){phase=0;firstDash=null;defenseUntil=0;previous="start";}}
+        enemy=s.enemy();player=s.player();seen=now;
+        if(firstDash!=null){
+            Trial t=firstDash;long age=now-t.time;
+            boolean target=near(t.choice.before().enemy(),s.enemy(),s.screenWidth());
+            boolean changed=sig[2]>=0&&t.signature>=0&&Integer.bitCount(sig[2]^t.signature)>=2;
+            boolean approach=target&&s.distance()>=0&&t.distance-s.distance()>.016;
+            if(age>=120&&age<=3000&&target&&streak[2]>0&&(changed||approach)){
+                phase=2;recastUntil=t.time+3400;firstDash=null;confirmed++;
+            }else if(age>1500||!target){phase=0;firstDash=null;}
+        }
+        if(phase==2&&now>recastUntil){phase=0;castAt[2]=now-700;dark[2]=false;}
+        if(pending!=null){
+            Trial t=pending;long age=now-t.time;
+            if(age>=180&&near(t.choice.before().enemy(),s.enemy(),s.screenWidth())&&t.choice.before().enemy().barWidth()>0&&s.enemy().barWidth()>0){
+                int damage=t.choice.before().enemy().barWidth()-s.enemy().barWidth();
+                int loss=t.hp>=0&&hp>=0?Math.max(0,t.hp-hp):0;
+                String arm=t.choice.arm();int slot=slot(arm);
+                boolean applied=damage>=2||slot>0&&dark[slot];
+                if(slot>0&&applied)effectSeen[slot]=true;
+                if(arm.equals("skill2b")&&applied&&age<=1200){defenseUntil=t.time+4000;confirmed++;}
+                if(arm.equals("attack")&&damage>=2)basicParity=(basicParity+1)%2;
+                if(applied||age>=500){
+                    double reward=Math.max(-1,Math.min(1,(damage-loss*.3)/8.0));
+                    if(arm.startsWith("move"))reward=Math.max(-1,Math.min(1,(t.distance-s.distance())*10-loss*.025));
+                    if(arm.equals("skill2escape"))reward=Math.max(-1,Math.min(1,(s.distance()-t.distance)*12-loss*.025));
+                    var old=memory.read(t.key);memory.update(t.key,new OnlinePolicy.Estimate(old.visits()+1,(float)(old.value()+Math.max(.18,1.0/(old.visits()+1))*(reward-old.value()))));
+                    updates++;pending=null;
+                }
+            }
+            if(pending!=null&&age>1300)pending=null;
+        }
+        status="Dyrroth · ira "+(rage<0?"?":rage+"%")+" · S2 "+(phase==2?"segunda fase":firstDash!=null?"verificando":"normal")+" · combo "+previous+" · aprendizaje "+updates+" · efectos "+confirmed;
+    }
+    private static int slot(String arm){return arm.startsWith("skill1")?1:arm.startsWith("skill2")?2:arm.startsWith("skill3")?3:0;}
+    private boolean ready(int i,long now){
+        if(buttons[i]==null||streak[i]<1)return false;
+        if(i==2&&phase==2)return now<recastUntil&&now-lastOffense>=180;
+        if(i==2&&firstDash!=null)return false;
+        long age=now-castAt[i];
+        // Recover only on actually visible bright state; allow a bounded retry of an unobserved cast.
+        return age>=60000||dark[i]&&streak[i]>=2&&age>=850||!dark[i]&&streak[i]>=2&&age>=(effectSeen[i]?(i==3?28000:5000):(i==3?3500:1800));
+    }
+    private String context(OnlinePolicy.State s,long now){
+        int distance=s.distance()<.07?0:s.distance()<.13?1:2;
+        int enemyHp=peakEnemy>=8&&s.enemy().barWidth()>0?clamp(3*s.enemy().barWidth()/peakEnemy,0,3):3;
+        return "hero/dyrroth/"+distance+"/"+(rage<0?"?":rage>=50?"high":"low")+"/"+enemyHp+"/"+(now<defenseUntil?1:0)+"/"+previous+"/";
+    }
+    private OnlinePolicy.Choice make(OnlinePolicy.State s,int slot,String arm,String name,double lead,boolean escape){
+        Control b=buttons[slot];Control c=new Control("SKILL "+slot,b.x(),b.y(),b.barWidth());
+        float x=(float)(s.enemy().x()-s.player().x()+vx*lead*s.screenWidth()),y=(float)(s.enemy().y()-s.player().y()+vy*lead*s.screenWidth());
+        float n=(float)Math.hypot(x,y);if(n<1){x=1;y=0;n=1;}
+        // S2 second activation has target lock; still aim toward the intended opponent.
+        return new OnlinePolicy.Choice(new Move(name,c,escape?-x/n:x/n,escape?-y/n:y/n,slot==2&&arm.equals("skill2b")?150:180),arm,s);
+    }
+    private void add(List<OnlinePolicy.Choice> cs,List<Double> scores,OnlinePolicy.Choice c,String ctx,String variant,double score){
+        String k=ctx+c.arm()+"/"+variant;var e=memory.read(k);
+        keys.put(c,k);cs.add(c);scores.add(score+.9*e.value()+.18/Math.sqrt(1+e.visits()));
+    }
+    OnlinePolicy.Choice choose(OnlinePolicy.Choice fallback,List<Control> controls,OnlinePolicy.State s,long now,CombatTactics generic,CombatNetwork net){
+        if(!active||s.enemy()==null||s.player()==null||!TargetSafety.mayAttack(controls,s))return fallback;
+        keys.clear();
+        if(casting(now))return null;
+        if(pending!=null&&slot(pending.choice.arm())>0&&phase!=2&&now-pending.time<500&&!generic.retreat(now))return null;
+        double d=s.distance();
+        if(generic.retreat(now)){
+            if(ready(2,now)&&phase==0&&d<.15)return make(s,2,"skill2escape","Dyrroth · escape espectral",0,true);
+            return fallback!=null&&!TargetSafety.offensive(fallback)?fallback:null;
+        }
+        List<OnlinePolicy.Choice> cs=new ArrayList<>();List<Double> scores=new ArrayList<>();
+        String ctx=context(s,now);boolean empowered=rage>=50,debuff=now<defenseUntil,finish=peakEnemy>=10&&s.enemy().barWidth()>0&&s.enemy().barWidth()<peakEnemy*.58;
+        if(ready(2,now)&&phase==2&&d<.16)add(cs,scores,make(s,2,"skill2b","Dyrroth · golpe fatal (S2½)",.08,false),ctx,"recast",2.9);
+        if(ready(2,now)&&phase==0&&d<=.20&&d>=.025)
+            add(cs,scores,make(s,2,"skill2","Dyrroth · paso espectral",.13,false),ctx,"dash",1.6+(empowered?.55:0)+(d>.08?.35:0)-(debuff?.9:0));
+        if(ready(1,now)&&d<=(empowered?.19:.145))
+            for(double lead:new double[]{.08,.22})add(cs,scores,make(s,1,"skill1","Dyrroth · ráfaga dirigida",lead,false),ctx,"lead"+lead,1.45+(debuff?.75:0)+(empowered?.35:0)-(phase==2?.6:0));
+        if(ready(3,now)&&d<=.16&&(finish||debuff||hp>=0&&hp<40)){
+            for(double lead:new double[]{.25,.45})add(cs,scores,make(s,3,"skill3","Dyrroth · golpe abismal predictivo",lead,false),ctx,"lead"+lead,1.15+(finish?1.45:0)+(debuff?.65:0)-(phase==2?.8:0));
+        }
+        Control atk=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
+        if(atk!=null&&d<.105&&generic.timing.ready("attack",now)&&now-lastBasic>=230)
+            add(cs,scores,new OnlinePolicy.Choice(new Move("Dyrroth · ataque básico",atk,0,0,75),"attack",s),ctx,"basic",1.15+(basicParity==1?.48:0)+(debuff?.30:0));
+        Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
+        if(stick!=null&&d>.065){
+            float dx=(s.enemy().x()-s.player().x()),dy=(s.enemy().y()-s.player().y()),n=(float)Math.hypot(dx,dy);
+            if(n>=1)add(cs,scores,new OnlinePolicy.Choice(new Move("Dyrroth · cerrar distancia",stick,dx/n,dy/n,320),"move320",s),ctx,"approach",d>.14?1.65:.32);
+        }
+        if(cs.isEmpty())return fallback!=null&&!TargetSafety.offensive(fallback)?fallback:null;
+        int best=0;double value=-Double.MAX_VALUE;
+        for(int i=0;i<cs.size();i++){double v=scores.get(i)+.24*net.predict(cs.get(i));if(v>value){best=i;value=v;}}
+        return cs.get(best);
+    }
+    void completed(OnlinePolicy.Choice c,long now){
+        if(!active||c.before().enemy()==null||c.before().player()==null)return;
+        int i=slot(c.arm());if(i==0&&!c.arm().equals("attack")&&!c.arm().startsWith("move"))return;
+        String k=keys.get(c);if(k==null)k=context(c.before(),now)+c.arm()+"/other";
+        Trial t=new Trial(c,k,now,hp,i>0?sig[i]:-1,c.before().distance(),phase);
+        if(c.before().enemy()!=null)pending=t;
+        if(i>0){
+            castAt[i]=now;dark[i]=false;effectSeen[i]=false;streak[i]=0;lastOffense=now;previous=c.arm();
+            if(c.arm().equals("skill2")){firstDash=t;phase=0;}
+            else if(i==2){phase=0;firstDash=null;recastUntil=0;}
+            if(i==3)windupUntil=now+610;
+        }else if(c.arm().equals("attack")){lastBasic=lastOffense=now;previous="attack";}
+    }
+}

@@ -27,6 +27,17 @@ final class BattleVision {
                 int k=color(rgb[y*w+x]),start=x++;
                 if(k==0)continue;
                 while(x<w-2&&color(rgb[y*w+x])==k)x++;
+                // Health and rage tracks can contain thin level/half-resource separators.
+                // Bridge only short gaps between horizontal runs of the same team color.
+                while((k==1||k==2&&start>w*.34&&start<w*.63&&y>h*.21&&y<h*.61)&&x-start<Math.max(8,w*.105)){
+                    int next=x,maxGap=Math.max(2,w/170);
+                    while(next<w-2&&next-x<=maxGap&&color(rgb[y*w+next])==0)next++;
+                    if(next==x||next-x>maxGap||next>=w-2||color(rgb[y*w+next])!=k)break;
+                    int endRun=next;
+                    while(endRun<w-2&&color(rgb[y*w+endRun])==k)endRun++;
+                    if(endRun-next<Math.max(3,w/220)||endRun-start>w*.105)break;
+                    x=endRun;
+                }
                 int len=x-start,cx=(start+x-1)/2;
                 if(len<(k==2?Math.max(5,w/150):Math.max(8,w/100))||len>w*.15||hud(cx,y,w,h))continue;
                 // Merge overlapping thin runs into components. Very thick regions are scenery, not HUD bars.
@@ -40,8 +51,9 @@ final class BattleVision {
         bars.removeIf(b->(b.bottom==b.top&&b.team!=2)||b.bottom-b.top+1>Math.max(4,h*.022)||b.width()<(b.team==1?1.6:2.7)*(b.bottom-b.top+1));
         Bar player=null;double best=Double.MAX_VALUE;
         for(Bar b:bars)if(b.team==1&&b.width()>=w*.012){
-            double d=Math.hypot((b.x()-w*.5)/w,(b.y()-h*.39)/h);
-            if(d<best&&d<.24){best=d;player=b;}
+            double proximity=Math.hypot((b.x()-w*.5)/w,(b.y()-h*.39)/h);
+            double d=proximity-Math.min(.07,b.width()/(double)w);
+            if(d<best&&proximity<.24){best=d;player=b;}
         }
         for(Bar b:bars){
             if(b==player)continue;
@@ -74,8 +86,14 @@ final class BattleVision {
             int total=end-player.left+1,fill=player.width();
             int hp=Math.round(100f*fill/Math.max(1,total));
             // A very small green patch without a clearly visible track is not reliable health.
-            if(total>=w*.035&&total<=w*.105)
+            if(total>=w*.035&&total<=w*.105){
                 out.add(new Control("HUD/HP_PERCENT",px,py,hp));
+                Bar rage=null;
+                for(Bar b:bars)if(b.team==2&&b.y()>player.y()&&b.y()-player.y()<h*.034
+                    &&Math.abs(b.left-player.left)<Math.max(3,w*.009)&&b.width()<=total*1.15
+                    &&(rage==null||b.width()>rage.width()))rage=b;
+                if(rage!=null)out.add(new Control("HUD/RAGE_PERCENT",px,py,Math.min(100,Math.round(100f*rage.width()/total))));
+            }
             else out.add(new Control("HUD/HP_UNKNOWN",px,py));
         }else out.add(new Control("HUD/HP_UNKNOWN",0,0));
         return out;

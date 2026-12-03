@@ -22,7 +22,7 @@ final class LobbyPolicy {
     private final Mode mode;private final boolean repeat;
     private String note="Esperando menú",last="",candidate="";
     private Control candidateControl;private long candidateAt,lastAt=-10000,queuedAt=-100000;
-    private boolean played,finished,heroTapped,filterTapped,lockWasVisible,modeVerified;
+    private boolean played,finished,heroTapped,filterTapped,lockWasVisible,modeVerified,dyrrothConfirmed;
     private long heroAt;
     LobbyPolicy(Mode mode,boolean repeat){this.mode=mode;this.repeat=repeat;}
     String status(){return mode.title+" · Dyrroth · "+note;}
@@ -62,6 +62,7 @@ final class LobbyPolicy {
     static void clearFalseHud(List<Control> c){
         c.removeIf(x->x.label().matches("JOYSTICK|MOVEMENT JOYSTICK|MOVIMIENTO|ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK"));
     }
+    boolean dyrrothConfirmed(){return dyrrothConfirmed;}
     boolean inPlay(){return played&&!finished;}
     void observeMatch(){played=true;finished=false;heroTapped=filterTapped=false;queuedAt=-100000;candidate="";note="En partida";}
     private Move waitFor(String reason){note=reason;candidate="";return null;}
@@ -77,12 +78,12 @@ final class LobbyPolicy {
     }
     void completed(Move m,long now){
         last=m.name()+" / "+m.control().label();lastAt=now;candidate="";
-        if(m.name().equals("Buscar partida")||m.name().equals("Repetir modo confirmado")){queuedAt=now;modeVerified=true;finished=played=false;heroTapped=filterTapped=false;}
-        if(m.name().equals("Aceptar partida")){queuedAt=now;heroTapped=filterTapped=false;}
+        if(m.name().equals("Buscar partida")||m.name().equals("Repetir modo confirmado")){queuedAt=now;modeVerified=true;finished=played=false;heroTapped=filterTapped=dyrrothConfirmed=false;}
+        if(m.name().equals("Aceptar partida")){queuedAt=now;heroTapped=filterTapped=dyrrothConfirmed=false;}
         if(m.name().equals("Seleccionar Dyrroth")){heroTapped=true;heroAt=now;}
         if(m.name().equals("Filtrar combatientes"))filterTapped=true;
-        if(m.name().equals("Confirmar Dyrroth")){heroTapped=false;note="Dyrroth confirmado; esperando partida";}
-        if(m.name().equals("Volver al menú")){played=false;finished=false;heroTapped=filterTapped=false;}
+        if(m.name().equals("Confirmar Dyrroth")){dyrrothConfirmed=true;heroTapped=false;note="Dyrroth confirmado; esperando partida";}
+        if(m.name().equals("Volver al menú")){played=false;finished=false;heroTapped=filterTapped=dyrrothConfirmed=false;}
     }
     Move plan(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
@@ -118,7 +119,7 @@ final class LobbyPolicy {
             }
             if(lock!=null&&(explicit!=null||preview))return propose("Confirmar Dyrroth",lock,now,w);
             if(heroTapped&&now-heroAt<3500)return waitFor("Esperando confirmación de Dyrroth");
-            if(explicit!=null)return waitFor("Dyrroth seleccionado · esperando inicio");
+            if(explicit!=null){dyrrothConfirmed=true;return waitFor("Dyrroth seleccionado · esperando inicio");}
             if(hero!=null){
                 lockWasVisible=lock!=null;
                 return propose("Seleccionar Dyrroth",hero,now,w);
