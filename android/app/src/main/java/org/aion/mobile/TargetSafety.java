@@ -4,7 +4,7 @@ import static org.aion.mobile.MatchPolicy.*;
 
 /** Explicit team identity takes precedence over unlabeled geometry. Unknown structures are not attackable. */
 final class TargetSafety {
-    static boolean context(String label){return label.startsWith("TRACK/")||label.startsWith("VISION/")||label.startsWith("LEARNED/")||label.startsWith("TEXT/")||label.startsWith("YOLO/")||label.startsWith("VISUAL_OBJECT/")||label.startsWith("HUD/")||label.startsWith("MISSION/");}
+    static boolean context(String label){return label.startsWith("TRACK/")||label.startsWith("VISION/")||label.startsWith("LEARNED/")||label.startsWith("TEXT/")||label.startsWith("YOLO/")||label.startsWith("YOLO_TRACK/")||label.startsWith("VISUAL_OBJECT/")||label.startsWith("HUD/")||label.startsWith("MISSION/");}
     static boolean ally(String label){return !context(label)&&label.matches(".*(ALLY|ALLIED|ALIAD|AMIG|FRIENDLY|OWN TOWER|OWN TURRET).*");}
     static boolean explicitEnemy(String label){return !context(label)&&!ally(label)&&label.matches(".*(ENEMY|ENEMIG|HOSTILE).*");}
     static boolean turret(String label){return label.matches(".*(TORRE|TOWER|TURRET|NEXUS|NEXO|STRUCTURE|CORE|NUCLEO).*")&&!label.matches(".*(OBSTACLE|OBSTACULO|WALL|MURO|ROCA|ROCK).*");}
@@ -32,7 +32,9 @@ final class TargetSafety {
         if(state.targetId()>=0)return .16;
         boolean visibleBar=rival!=null&&rival.barWidth()>0&&controls.contains(rival)
             &&visibleHostile(rival,controls,state.screenWidth());
-        return visibleBar?.16:.105;
+        boolean confirmedYolo=rival!=null&&controls.contains(rival)&&visibleHostile(rival,controls,state.screenWidth())
+            &&controls.stream().anyMatch(c->c.label().equals("YOLO_TRACK/ENEMY HERO")&&near(c,rival,state.screenWidth()));
+        return visibleBar||confirmedYolo?.16:.105;
     }
     static boolean mayAttack(List<Control> controls,OnlinePolicy.State s){
         if(s.player()==null)return false;

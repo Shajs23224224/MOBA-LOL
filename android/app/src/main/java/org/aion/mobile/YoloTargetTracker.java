@@ -11,15 +11,17 @@ final class YoloTargetTracker {
 
     void reset(){tracks=List.of();appliedFrame=-1;}
 
-    void fuse(List<Control> controls,List<YoloDecoder.Detection> detections,int width,int height,long frame){
+    void fuse(List<Control> controls,List<YoloDecoder.Detection> detections,int width,int height,long frame,long now){
         controls.removeIf(c->c.label().startsWith("YOLO_TRACK/"));
-        if(frame>0&&frame!=appliedFrame&&width>0&&height>0){
+        if(width<=0||height<=0||frame<=0||now<frame||now-frame>1500)return;
+        if(frame<appliedFrame)return;
+        if(frame!=appliedFrame){
         appliedFrame=frame;
         ArrayList<Track> next=new ArrayList<>();
         boolean[] used=new boolean[tracks.size()];
         for(YoloDecoder.Detection detection:detections){
             String tactical=label(detection.label());
-            if(tactical==null||detection.confidence()<.78f)continue;
+            if(tactical==null||!Float.isFinite(detection.confidence())||detection.confidence()<.78f)continue;
             float x=detection.x(),y=detection.y(),w=detection.right()-detection.left(),h=detection.bottom()-detection.top();
             int best=-1;double distance=Double.POSITIVE_INFINITY;
             for(int i=0;i<tracks.size();i++){
@@ -44,9 +46,20 @@ final class YoloTargetTracker {
         }
         tracks=List.copyOf(next);
         }
-        for(Track track:tracks)if(track.hits>=2&&frame>=track.frame&&frame-track.frame<=850){
-            controls.add(new Control("YOLO_TRACK/"+track.label,Math.round(track.x),Math.round(track.y),Math.max(1,Math.round(100*track.confidence))));
-            controls.add(new Control(track.label,Math.round(track.x),Math.round(track.y),Math.max(1,Math.round(100*track.confidence))));
+        for(Track track:tracks)if(track.hits>=2&&now>=track.frame&&now-track.frame<=1500&&frame-track.frame<=850){
+            Control marker=new Control("YOLO_TRACK/"+track.label,Math.round(track.x),Math.round(track.y),Math.max(1,Math.round(100*track.confidence)));
+            // Preserve independent health-bar evidence and avoid duplicate targets.
+            boolean corroborated=false,contradicted=false;
+            for(Control c:controls){
+                if(TargetSafety.context(c.label())||c.label().startsWith("MAP_"))continue;
+                if(Math.abs(c.x()-track.x)>Math.max(width*.025,track.width*.5)
+                    ||Math.abs(c.y()-track.y)>Math.max(width*.017,track.height*.7))continue;
+                if(TargetSafety.ally(c.label())||c.label().equals("PLAYER"))contradicted=true;
+                else if(c.label().equals(track.label)||track.label.equals("ENEMY HERO")&&c.label().matches("ENEMY|ENEMIGO"))corroborated=true;
+            }
+            if(contradicted)continue;
+            controls.add(marker);
+            if(!corroborated)controls.add(new Control(track.label,marker.x(),marker.y(),0));
         }
     }
 

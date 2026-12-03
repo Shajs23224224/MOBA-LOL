@@ -340,7 +340,7 @@ public class AgentService extends AccessibilityService {
             }
         }
         if(now-visionAt<=1800&&visionWidth==width&&frameWidth>0&&frameHeight>0)
-            yoloTargets.fuse(controls,cachedDetections,frameWidth,frameHeight,visionAt);
+            yoloTargets.fuse(controls,cachedDetections,frameWidth,frameHeight,visionAt,now);
         boolean gameplay=lobby.gameplay(controls);
         if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&now-lastCapture>=650){
@@ -375,7 +375,7 @@ public class AgentService extends AccessibilityService {
         learner.siege.observe(controls,state,now);
         upgrades.observe(controls,state,now);
         enemies=0;
-        for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
+        for(MatchPolicy.Control c:controls)if(c.label().matches("ENEMY|ENEMY HERO")&&TargetSafety.visibleHostile(c,controls,width))enemies++;
         if(MatchPolicy.inMatch(state.stage()) && now<missionUntil)controls.add(new MatchPolicy.Control("MISSION/"+mission,0,0));
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))missionUntil=0;
         learner.brain.memory.frame(state,controls);
