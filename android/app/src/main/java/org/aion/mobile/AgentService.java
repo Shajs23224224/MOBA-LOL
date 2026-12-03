@@ -51,6 +51,17 @@ public class AgentService extends AccessibilityService {
     private TextRecognizer ocr;
     private long lastRead,missionUntil,lastCapture,lastScreenshotRequest,lastMotionCompleted;
     private long captureMs,hudMs,decisionMs;
+    // Independent screenshot ticket: never replace a gesture watchdog with a capture.
+    private final OperationWatchdog prefetchOps=new OperationWatchdog();
+    private final MotionCapture motionCapture=new MotionCapture();
+    private final MotionTrace motionTrace=new MotionTrace();
+    private Bitmap prefetched;
+    private long prefetchedAt,prefetchedRequested;
+    private boolean prefetchPending;
+    private void clearPrefetch(){
+        prefetchOps.cancel();prefetchPending=false;
+        if(prefetched!=null){prefetched.recycle();prefetched=null;}
+    }
     private int captureRetries;
     private boolean reading, scanning;
     static volatile String teamStatus="Equipos: esperando minimapa y barras de salud.";
@@ -263,7 +274,7 @@ public class AgentService extends AccessibilityService {
             .putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();
         learner.forceCheckpoint=()->{if(saveTactical!=null)saveTactical.run();saveBrain();};
         learner.checkpoint=()->{if(learner.neuralUpdates%16==0){saveTactical.run();saveBrain();}};
-        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;balance.reset();
+        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;balance.reset();motionCapture.reset();motionTrace.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         targetTracker.reset();mapTracker.reset();mapReader.reset();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;lastScreenshotRequest=0;lastMotionCompleted=0;captureMs=hudMs=decisionMs=0;captureRetries=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
@@ -278,7 +289,7 @@ public class AgentService extends AccessibilityService {
             catch(java.io.IOException error){if(stream!=null)file.failWrite(stream);}
         });
     }
-    void stop(String reason){ generation++;operations.cancel();releaseStick();saveBrain();vision.execute(this::endVisual); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
+    void stop(String reason){ generation++;operations.cancel();clearPrefetch();releaseStick();saveBrain();vision.execute(this::endVisual); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
@@ -318,7 +329,19 @@ public class AgentService extends AccessibilityService {
             entered=true;showBadge();
             collect(root,controls,0,new int[]{350});
         }finally{if(root!=null)root.recycle();}
-        if(Build.VERSION.SDK_INT>=30)frame(controls);
+        if(Build.VERSION.SDK_INT>=30){
+            long now=SystemClock.uptimeMillis();
+            if(prefetched!=null){
+                Bitmap image=prefetched;prefetched=null;
+                if(MotionCapture.usable(prefetchedAt,now)){
+                    lastCapture=prefetchedAt;captureMs=now-prefetchedRequested;
+                    motionCapture.consumed();processFrame(image,controls,generation);return;
+                }
+                image.recycle();
+            }
+            if(prefetchPending){later(30);return;}
+            frame(controls);
+        }
         else {lastCapture=SystemClock.uptimeMillis();decide(controls);}
     }
     private void decide(List<MatchPolicy.Control> controls){
@@ -366,11 +389,12 @@ public class AgentService extends AccessibilityService {
         teamStatus="Rivales visibles: "+redBars+" · Torres enemigas (mapa): "+redTowers
             +" · Círculo verde: "+(mapSelf==null?"sin posición confirmada":(mapSelf.x()/10)+"%, "+(mapSelf.y()/10)+"%");
         learner.tactics.track(controls,width,now);
-        OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,learner.dyrroth.active()||lobby.dyrrothConfirmed(),learner.dyrroth.targetLocked(now));
+        OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,true,learner.dyrroth.targetLocked(now));
+        if(gameplay)motionTrace.observe(mapSelf,lastCapture);
         long traversable=controls.stream().filter(c->c.label().startsWith("PATH/")&&c.barWidth()>=5).count();
         long corridors=controls.stream().filter(c->c.label().startsWith("PATH/")).count();
         long tiles=controls.stream().filter(c->c.label().equals("MAP_TERRAIN")).count();
-        teamStatus+=" · Ciclo captura/HUD/decisión: "+captureMs+"/"+hudMs+"/"+decisionMs+" ms · Reintentos: "+captureRetries+" · Terreno: "+traversable+"/"+corridors+" corredores · mapa "+tiles+"/324 celdas · Seguimiento: "+targetTracker.status();
+        teamStatus+=" · Ciclo captura/HUD/decisión: "+captureMs+"/"+hudMs+"/"+decisionMs+" ms · Reintentos: "+captureRetries+" · Terreno: "+traversable+"/"+corridors+" corredores · mapa "+tiles+"/324 celdas · Seguimiento: "+targetTracker.status()+" · "+motionCapture.status()+" · "+motionTrace.status();
         learner.brain.performance.frame(controls,state);
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
@@ -436,7 +460,7 @@ public class AgentService extends AccessibilityService {
         // A confirmed visible rival has priority over lane search: close distance or basic attack now.
         if(state.enemy()!=null&&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)
                 &&!learner.towers.dangerous()&&!learner.dodge.urgent()){
-            var contact=learner.tactics.engage(null,controls,state,now);
+            var contact=learner.tactics.engage(choice,controls,state,now);
             if(contact!=null)choice=contact;
         }
         if(!learner.dyrroth.active()&&choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
@@ -565,30 +589,77 @@ public class AgentService extends AccessibilityService {
                     try{copy=raw.copy(Bitmap.Config.ARGB_8888,false);}finally{raw.recycle();}
                 }catch(RuntimeException|OutOfMemoryError error){captureRetries++;releaseStick();report("Recuperando captura: "+error.getClass().getSimpleName());later(200);return;}
                 if(copy==null){releaseStick();later(120);return;}
-                frameWidth=copy.getWidth();frameHeight=copy.getHeight();
-                long hudStart=SystemClock.uptimeMillis();
-                try{HudVision.add(copy,controls,mapReader);}catch(RuntimeException|OutOfMemoryError err){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
-                hudMs=SystemClock.uptimeMillis()-hudStart;
-                // During a continued stroke the knob may be displaced or invisible.
-                // Preserve its original confirmed centre only with fresh match evidence.
-                MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
-                if(SystemClock.uptimeMillis()-textAt<650){
-                    for(ScreenSemantics.Line line:textLines){
-                        String label=MatchPolicy.normalize(line.text());
-                        if((label.matches("VICTORIA|VICTORY|DERROTA|DEFEAT")&&line.top()>frameHeight*.07&&line.bottom()<frameHeight*.55)||
-                            label.matches(".*(CLIC|CLICK|TAP|TOCA|TOQUE|PULSA|PULSE|TOUCH|PRESS|PRESIONA|PRESIONE).*(CONTINUAR|CONTINUE|PROSEGUIR).*")){
-                            controls.add(new MatchPolicy.Control(label,(line.left()+line.right())/2,(line.top()+line.bottom())/2));
-                        }
-                    }
-                }
-                // Always OCR the lobby, even when accessibility has a partial button label.
-                // HUD false positives on hero portraits must not skip menu OCR.
-                if(lobby.useBattleVision(controls)){
-                    try{readMission(copy);}catch(RuntimeException ignored){}processVision(copy,controls,session);return;
-                }
-                readLobby(copy,controls,session);
+                processFrame(copy,controls,session);
             }
         });}catch(RuntimeException err){if(done(operation,session)){releaseStick();later(200);}}
+    }
+    /** Capture while a movement-only gesture is executing. This is intentionally
+     * not a second action loop: Android cancels touches on overlapping dispatches. */
+    @android.annotation.TargetApi(30)
+    private void prefetchMotion(long gestureId,int session,int duration,long started){
+        long delay=MotionCapture.requestDelay(duration,started,lastScreenshotRequest);
+        if(delay<0)return;
+        ui.postDelayed(()->{
+            if(session!=generation||!operations.current(gestureId)||!focused()||prefetchPending)return;
+            long requested=SystemClock.uptimeMillis();
+            if(requested-lastScreenshotRequest<350)return;
+            lastScreenshotRequest=requested;
+            long ticket=prefetchOps.begin();prefetchPending=true;motionCapture.requested();
+            ui.postDelayed(()->{
+                if(session==generation&&prefetchOps.finish(ticket)){
+                    prefetchPending=false;motionCapture.failed();
+                }
+            },600);
+            try{takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
+                @Override public void onFailure(int code){
+                    if(session==generation&&prefetchOps.finish(ticket)){prefetchPending=false;motionCapture.failed();}
+                }
+                @Override public void onSuccess(ScreenshotResult result){
+                    try(HardwareBuffer buffer=result.getHardwareBuffer()){
+                        if(session!=generation||!prefetchOps.finish(ticket))return;
+                        prefetchPending=false;
+                        long captured=MotorIntent.captureTime(result.getTimestamp(),requested,SystemClock.uptimeMillis());
+                        if(!focused()||!MotionCapture.usable(captured,SystemClock.uptimeMillis())){motionCapture.failed();return;}
+                        Bitmap raw=Bitmap.wrapHardwareBuffer(buffer,result.getColorSpace());
+                        if(raw==null){motionCapture.failed();return;}
+                        Bitmap image;
+                        try{image=raw.copy(Bitmap.Config.ARGB_8888,false);}finally{raw.recycle();}
+                        if(image==null){motionCapture.failed();return;}
+                        if(prefetched!=null)prefetched.recycle();
+                        prefetched=image;prefetchedAt=captured;prefetchedRequested=requested;
+                    }catch(RuntimeException|OutOfMemoryError error){
+                        if(session==generation){prefetchPending=false;motionCapture.failed();}
+                    }
+                }
+            });}catch(RuntimeException error){
+                if(prefetchOps.finish(ticket)){prefetchPending=false;motionCapture.failed();}
+            }
+        },delay);
+    }
+    private void processFrame(Bitmap copy,List<MatchPolicy.Control> controls,int session){
+        if(session!=generation||!focused()){copy.recycle();return;}
+        frameWidth=copy.getWidth();frameHeight=copy.getHeight();
+        long hudStart=SystemClock.uptimeMillis();
+        try{HudVision.add(copy,controls,mapReader);}catch(RuntimeException|OutOfMemoryError err){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
+        hudMs=SystemClock.uptimeMillis()-hudStart;
+        // During a continued stroke the knob may be displaced or invisible.
+        // Preserve its original confirmed centre only with fresh match evidence.
+        MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
+        if(SystemClock.uptimeMillis()-textAt<650){
+            for(ScreenSemantics.Line line:textLines){
+                String label=MatchPolicy.normalize(line.text());
+                if((label.matches("VICTORIA|VICTORY|DERROTA|DEFEAT")&&line.top()>frameHeight*.07&&line.bottom()<frameHeight*.55)||
+                    label.matches(".*(CLIC|CLICK|TAP|TOCA|TOQUE|PULSA|PULSE|TOUCH|PRESS|PRESIONA|PRESIONE).*(CONTINUAR|CONTINUE|PROSEGUIR).*")){
+                    controls.add(new MatchPolicy.Control(label,(line.left()+line.right())/2,(line.top()+line.bottom())/2));
+                }
+            }
+        }
+        // Always OCR the lobby, even when accessibility has a partial button label.
+        // HUD false positives on hero portraits must not skip menu OCR.
+        if(lobby.useBattleVision(controls)){
+            try{readMission(copy);}catch(RuntimeException ignored){}processVision(copy,controls,session);return;
+        }
+        readLobby(copy,controls,session);
     }
     private void readLobby(Bitmap copy,List<MatchPolicy.Control> controls,int session){
         if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
@@ -737,9 +808,10 @@ public class AgentService extends AccessibilityService {
         ui.removeCallbacks(expireHeldStick);
         awaitingFreshFrame=false;
         motor.reset();
-        if(held==null)return;
+        if(held==null){motionTrace.idle();return;}
+        motionTrace.releasing();
         Path still=new Path();still.moveTo(endX,endY);
-        try{var end=held.continueStroke(still,0,1,false);dispatchGesture(new GestureDescription.Builder().addStroke(end).build(),null,ui);}catch(RuntimeException ignored){}finally{held=null;}
+        try{var end=held.continueStroke(still,0,1,false);dispatchGesture(new GestureDescription.Builder().addStroke(end).build(),null,ui);}catch(RuntimeException ignored){}finally{held=null;motionTrace.idle();}
     }
     private void finished(OnlinePolicy.Choice choice,int session,boolean stick,boolean carried){
         if(session!=generation)return;
@@ -748,10 +820,10 @@ public class AgentService extends AccessibilityService {
         if(stick||carried)lastMotionCompleted=now;
         if(held!=null){ui.removeCallbacks(expireHeldStick);ui.postDelayed(expireHeldStick,Math.max(1,MotorIntent.renewalBudget(now,lastMotionCompleted)));}
         boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
-        later(m.name().equals("Regresar a base")?650:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
+        later(m.name().equals("Regresar a base")?650:prefetched!=null||prefetchPending?0:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
-        if(session==generation){operations.cancel();releaseStick();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null){learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);learner.brain.performance.failed();}report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(750,120L*(1L<<Math.min(3,gestureFailures))));}
+        if(session==generation){operations.cancel();clearPrefetch();releaseStick();motionTrace.failed();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null){learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);learner.brain.performance.failed();}report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(750,120L*(1L<<Math.min(3,gestureFailures))));}
     }
     private void act(OnlinePolicy.Choice choice,List<MatchPolicy.Control> controls,long now){now=SystemClock.uptimeMillis();if(Build.VERSION.SDK_INT>=30&&(!MotorIntent.freshForMovement(now-lastCapture)||TargetSafety.offensive(choice)&&!MotorIntent.freshForAttack(now-lastCapture))){later(40);return;}if(learner!=null&&MatchPolicy.inMatch(choice.before().stage()))learner.brain.performance.latency(SystemClock.uptimeMillis()-lastCapture);try{sendAction(choice,controls,now);}catch(RuntimeException e){failedGesture(generation);}}
     private void sendAction(OnlinePolicy.Choice choice,List<MatchPolicy.Control> controls,long now){
@@ -767,6 +839,8 @@ public class AgentService extends AccessibilityService {
         GestureDescription.Builder builder=new GestureDescription.Builder();
         Path path=new Path();
         int holdMs=0;
+        final boolean wasHeld=held!=null;
+        final float priorX=motor.headingX(),priorY=motor.headingY();
         final boolean carry=!stick&&motor.keepFor(choice,controls,retainSafe(now));
         OnlinePolicy.Choice actual=choice;
         if(stick){
@@ -774,7 +848,12 @@ public class AgentService extends AccessibilityService {
             boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack");
             boolean detour=m.name().equals("Rodear obstáculo")||choice.arm().equals("nav/recover")||choice.arm().equals("tower/flank");
             boolean clearTravel=choice.before().player()!=null&&choice.before().enemy()==null&&!learner.dodge.urgent()&&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)&&!learner.towers.nearPerimeter()&&learner.towers.safeDirection(m.dx(),m.dy(),false);
-            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):choice.before().enemy()!=null?motor.pursuit(m.dx(),m.dy(),m.duration()):motor.travel(m.dx(),m.dy(),m.duration(),controls,clearTravel,detour);
+            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):choice.before().enemy()!=null&&!detour?motor.pursuit(m.dx(),m.dy(),m.duration()):motor.travel(m.dx(),m.dy(),m.duration(),controls,clearTravel,detour);
+            // Smoothing may produce a vector different from the one approved by the tower guard.
+            if(!learner.towers.safeDirection(command.x(),command.y(),false)){
+                command=motor.command(m.dx(),m.dy(),m.duration(),true);
+                if(!learner.towers.safeDirection(command.x(),command.y(),false)){releaseStick();later(40);return;}
+            }
             int feedback=MotorIntent.feedbackInterval(command.durationMs(),compatibleGestures);
             command=new MotorIntent.Command(command.x(),command.y(),feedback);
             actual=new OnlinePolicy.Choice(new MatchPolicy.Move(m.name(),m.control(),command.x(),command.y(),command.durationMs()),choice.arm(),choice.before());
@@ -832,21 +911,27 @@ public class AgentService extends AccessibilityService {
         report(m.name()+" · joystick "+(stick||carry?(compatibleGestures?"compatible":"sostenido"):"liberado")+" · "+(stick?actual.move().duration()+" ms · ":"")+"imagen "+(now-lastCapture)+" ms · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.siege.encounterStatus(now)+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;final OnlinePolicy.Choice executed=actual;
         final long operation=watch("gesto",executed.move().duration()+1200L);
+        if(stick)motionTrace.begin(operation,now,executed.move().duration(),wasHeld,
+            Math.hypot(priorX-executed.move().dx(),priorY-executed.move().dy())>.08,
+            choice.before().map(),executed.move().dx(),executed.move().dy());
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation||!operations.current(operation))return;
-                if(!stick||remaining==0){if(done(operation,session))finished(executed,session,stick,carry);return;}
+                if(!stick||remaining==0){if(done(operation,session)){if(stick)motionTrace.complete(operation,held!=null);finished(executed,session,stick,carry);}return;}
                 if(!focused()){stop("Cliente fuera de foco.");return;}
                 if(held==null){failedGesture(session);return;}
+                motionTrace.moving(operation);
                 Path still=new Path();still.moveTo(endX,endY);
                 GestureDescription stay;try{var finalStroke=held.continueStroke(still,0,remaining,true);held=finalStroke;stay=new GestureDescription.Builder().addStroke(finalStroke).build();}catch(RuntimeException err){failedGesture(session);return;}
                 if(!dispatchGesture(stay,new GestureResultCallback(){
-                    @Override public void onCompleted(GestureDescription g){if(done(operation,session))finished(executed,session,true,false);}
+                    @Override public void onCompleted(GestureDescription g){if(done(operation,session)){motionTrace.complete(operation,held!=null);finished(executed,session,true,false);}}
                     @Override public void onCancelled(GestureDescription cancelled){if(done(operation,session))failedGesture(session);}
                 },ui))failedGesture(session);
             }
             @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
         },ui);
         if(!sent&&done(operation,session))failedGesture(session);
+        else if(sent&&stick&&Build.VERSION.SDK_INT>=30)
+            prefetchMotion(operation,session,executed.move().duration(),SystemClock.uptimeMillis());
     }
 }

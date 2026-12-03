@@ -103,7 +103,18 @@ final class CombatTactics {
         if(attack!=null&&s.distance()<=reach&&ready("attack",now))
             return new OnlinePolicy.Choice(new Move("Iniciar ataque",attack,0,0,80),"attack",s);
         if(stick!=null&&s.distance()>reach){
-            float dx=s.enemy().x()-s.player().x(),dy=s.enemy().y()-s.player().y(),len=(float)Math.hypot(dx,dy);
+            float dx=s.enemy().x()-s.player().x(),dy=s.enemy().y()-s.player().y();
+            Control v=get(controls,"TRACK/VELOCITY");
+            if(s.targetId()>0&&v!=null&&v.barWidth()>=70){
+                float lead=Math.min(.22f,(float)(s.distance()*.9));
+                float vx=v.x()*s.screenWidth()/1000f,vy=v.y()*s.screenWidth()/1000f;
+                // Cap predicted correction to one third of measured target distance.
+                float limit=(float)Math.hypot(dx,dy)/3;
+                float correction=(float)Math.hypot(vx*lead,vy*lead);
+                float scale=correction>limit?limit/correction:1;
+                dx+=vx*lead*scale;dy+=vy*lead*scale;
+            }
+            float len=(float)Math.hypot(dx,dy);
             if(len>1)return new OnlinePolicy.Choice(new Move("Perseguir rival visible",stick,dx/len,dy/len,510),"move510",s);
         }
         if(stick!=null&&s.distance()>.01&&s.distance()<=.16){
