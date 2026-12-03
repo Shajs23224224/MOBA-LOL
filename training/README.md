@@ -1,0 +1,9 @@
+# AION teacher externo
+
+Fuente PyTorch para el catálogo de 869 redes densas independientes: 128 expertos MoE, 160 roles (4 redes cada uno) y 101 redes auxiliares. Cada red tiene 16 transformaciones ocultas de ancho 2048, 32 transformaciones intermedias residuales y 16 cabezas. La fusión usa un latente de 4096 y atención con 32 cabezas, CNN visual y de sonido, embeddings de texto y paso de mensajes de grafo. Las modalidades ausentes están enmascaradas.
+
+El programa distribuye el catálogo por rango, conserva la fusión sincronizada y ejecuta solo los expertos/roles seleccionados. El objetivo usa las etiquetas presentes en experiencias exportadas de AION; las cabezas sin etiquetas no se presentan como entrenadas. La exportación Android contiene estado de HUD y acciones; no incluye audio, imágenes ni texto crudo. La modalidad audiovisual requiere datos observados proporcionados con autorización.
+
+Instalar PyTorch en la infraestructura externa. Exportar JSONL desde Sesión autónoma tras una sesión autorizada. El modo denso requiere un presupuesto explícito de aceleradores, almacenamiento y memoria, no se incluye en la APK. El argumento de desarrollo `--reduced` reduce dimensiones, no inventa partidas ni genera muestras, y conserva el catálogo. Ejemplo de ejecución con experiencias reales: `python train_teacher.py experiencias.jsonl --output checkpoints --reduced`.
+
+El código se verificó sintácticamente con Python; no hay PyTorch/GPU disponibles en el entorno de construcción presente para entrenar o probar la red densa. No hay checkpoints densos entrenados, ni garantía de rendimiento profesional. La APK contiene la versión compacta funcional PPO/SAC, PUCT y aprendizaje local. Cuantización/destilación externas y medición en entorno real requieren entrenamiento y calibración posteriores.
