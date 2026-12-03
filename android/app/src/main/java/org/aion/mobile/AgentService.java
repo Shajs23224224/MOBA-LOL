@@ -298,6 +298,7 @@ public class AgentService extends AccessibilityService {
         TargetSafety.sanitize(controls,width);
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
+        learner.tactics.timing.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
         if(MatchPolicy.inMatch(state.stage()) && now<missionUntil)controls.add(new MatchPolicy.Control("MISSION/"+mission,0,0));
@@ -320,7 +321,7 @@ public class AgentService extends AccessibilityService {
         if(choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
                 && state.enemy()!=null && state.distance()>=0 && state.distance()<.12 && !learner.tactics.threatened(now) && !learner.tactics.retreat(now)){
             OnlinePolicy.Choice trial=learner.discovery.probe(controls,state,now);
-            if(trial!=null)choice=trial;
+            if(trial!=null&&learner.tactics.timing.canProbe(trial.move().control(),now)&&(!TargetSafety.offensive(choice)||!learner.tactics.timing.urgent(now)))choice=trial;
         }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
         choice=navigation.steer(choice,controls,state);
@@ -423,7 +424,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label());
+        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status());
         final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){

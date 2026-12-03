@@ -5,13 +5,14 @@ import static org.aion.mobile.MatchPolicy.*;
 /** Tactics grounded in observed health, distances, group pressure and executed action outcomes. */
 final class CombatTactics {
     private final OnlinePolicy.Memory memory;
+    final CombatTiming timing;
     private int peakHealth,lastHealth=-1,hostiles,allies;
     private long pressureUntil,lastAttack=-10000;
     private boolean measured;private int confirmedHp=-1,lowFrames;
     private String lastOffense="",chainPrefix="";private Control lastEnemy;
     private Control locked;
     private final Map<String,Long> used=new HashMap<>();
-    CombatTactics(OnlinePolicy.Memory memory){this.memory=memory;}
+    CombatTactics(OnlinePolicy.Memory memory){this.memory=memory;timing=new CombatTiming(memory);}
     private double dist(Control a,Control b,int w){return Math.hypot(a.x()-b.x(),a.y()-b.y())/w;}
     private boolean hero(Control c){return c.label().matches("ENEMY|ENEMIGO|ENEMY HERO|HEROE ENEMIGO");}
     void track(List<Control> controls,int width,long now){
@@ -52,7 +53,7 @@ final class CombatTactics {
     }
     boolean inRange(String arm,OnlinePolicy.State s,float fallback){return s.distance()<0||s.distance()<=range(arm,fallback);}
     private String cooldownKey(String arm){return arm.startsWith("aim/")||arm.startsWith("cast/")?"icon/"+arm.substring(arm.indexOf('/')+1):arm;}
-    boolean ready(String arm,long now){return now-used.getOrDefault(cooldownKey(arm),-10000L)>=(arm.equals("attack")?180:750);}
+    boolean ready(String arm,long now){return timing.ready(arm,now)&&now-used.getOrDefault(cooldownKey(arm),-10000L)>=(arm.equals("attack")?180:750);}
     private boolean offensive(String a){return a.equals("attack")||a.startsWith("skill")||a.startsWith("aim/")||a.startsWith("cast/");}
     private boolean sameOpponent(Control a,Control b,int width){return a!=null&&b!=null&&dist(a,b,width)<.065;}
     private String chain(OnlinePolicy.Choice c,long now){
@@ -89,20 +90,25 @@ final class CombatTactics {
         if(s.enemy()==null||s.player()==null||retreat(now))return preferred;
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
         Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
-        if(preferred!=null&&TargetSafety.offensive(preferred))return preferred;
-        if(attack!=null&&s.distance()<=.16&&now-lastAttack>1100)
-            return new OnlinePolicy.Choice(new Move("Contraatacar",attack,0,0,80),"attack",s);
-        if(preferred!=null&&!preferred.arm().equals("fixed")&&!preferred.arm().equals("moveBack")&&!preferred.arm().startsWith("macro/REPLEGARSE"))return preferred;
-        if(stick!=null&&s.distance()>.035){
+        if(preferred!=null&&TargetSafety.offensive(preferred)&&ready(preferred.arm(),now))return timing.aim(preferred);
+        if(attack!=null&&s.distance()<=.16&&ready("attack",now)&&timing.urgent(now))
+            return new OnlinePolicy.Choice(new Move("Iniciar ataque",attack,0,0,80),"attack",s);
+        if(preferred!=null&&!TargetSafety.offensive(preferred)&&!preferred.arm().equals("fixed")&&!preferred.arm().equals("moveBack")&&!preferred.arm().startsWith("macro/REPLEGARSE"))return preferred;
+        if(stick!=null&&s.distance()>.16){
             float dx=s.enemy().x()-s.player().x(),dy=s.enemy().y()-s.player().y(),len=(float)Math.hypot(dx,dy);
             if(len>1)return new OnlinePolicy.Choice(new Move("Perseguir rival visible",stick,dx/len,dy/len,510),"move510",s);
         }
         if(attack!=null&&s.distance()<=.16&&ready("attack",now))
             return new OnlinePolicy.Choice(new Move("Ataque básico",attack,0,0,80),"attack",s);
+        if(stick!=null&&s.distance()>.01&&s.distance()<=.16){
+            float x=s.enemy().x()-s.player().x(),y=s.enemy().y()-s.player().y(),len=(float)Math.hypot(x,y);
+            int side=((int)(now/1500)%2==0)?1:-1;
+            return new OnlinePolicy.Choice(new Move("Flanquear durante recarga",stick,-side*y/len,side*x/len,320),"moveKite"+(side==1?"L":"R"),s);
+        }
         return null;
     }
     void completed(OnlinePolicy.Choice c,long now){
-        chainPrefix="";
+        chainPrefix="";timing.completed(c,now);
         if(offensive(c.arm())){
             chainPrefix=chain(c,now);used.put(cooldownKey(c.arm()),now);
             lastAttack=now;lastOffense=c.arm();lastEnemy=c.before().enemy();

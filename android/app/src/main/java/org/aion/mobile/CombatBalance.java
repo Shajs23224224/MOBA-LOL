@@ -2,8 +2,8 @@ package org.aion.mobile;
 import java.util.*;
 import static org.aion.mobile.MatchPolicy.*;
 
-/** A rolling 50/50 intent scheduler. A combat deficit recruits pursuit, not blind attacks.
- * Safety/visible threats override the quota; only completed actions count.
+/** Active encounter scheduler. The former 50/50 balance remains telemetry only.
+ * Safety and visible threats override exploration; only completed actions count.
  */
 final class CombatBalance {
     private record Entry(boolean combat,int ms,boolean hit){}
@@ -41,8 +41,8 @@ final class CombatBalance {
             if(engaged!=null)return engaged;
             if(macro!=null&&!macro.arm().startsWith("macro/REPLEGARSE"))return tactics.engage(macro,controls,s,now);
         }
-        if(get(controls,"ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER","ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO")!=null&&macro!=null)return macro;
-        boolean hunt=hunt()||tactics.threatened(now);
+        if(get(controls,"MAP_ENEMY_HERO")==null&&get(controls,"ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER","ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO")!=null&&macro!=null)return macro;
+        boolean hunt=true; // Exploration serves contact; the old ratio is telemetry, not a quota.
         var plan=explorer.plan(controls,s,now,hunt);
         return plan!=null?plan:macro;
     }

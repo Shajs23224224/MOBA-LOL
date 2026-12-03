@@ -7,6 +7,8 @@ final class CuriousExplorer {
     private final OnlinePolicy.Memory memory;
     private final SessionMemory log;
     private Control target,before;
+    private final Map<String,Long> blockedUntil=new HashMap<>();
+    private long lastPlan;
     private int[] previousScene;
     private float dx,dy,actualX,actualY;private long committedUntil;
     private int blocked,steps,mode;
@@ -37,31 +39,43 @@ final class CuriousExplorer {
                 int changed=0;for(int i=0;i<24;i++)if(Math.abs(current[i]-previousScene[i])>=9)changed++;
                 moved=changed>=5;reward=moved?.10f:-.25f;
             }else { reward=0;pending=false;return; }
-            if(state.enemy()!=null&&moved)reward=Math.min(1,reward+.35f);
+            if(state.enemy()!=null){
+                reward=Math.min(1,reward+.65f);
+                if(self!=null)update("encounter/"+cell(self),1);
+                if(target!=null)update("encounter/"+cell(target),1);
+            }else if(moved&&self!=null)update("encounter/"+cell(self),-.12f);
             blocked=moved?0:blocked+1;
             int heading=Math.floorMod((int)Math.round(Math.atan2(actualY,actualX)*8/Math.PI),16);
             update("curiosity/heading/"+heading,reward);
             log.add(SessionMemory.Kind.TACTIC,"curiosity",reward,moved?1:0,heading,(float)progress);
             // After repeated no-progress observations, choose a new direction rather than oscillate.
-            if(blocked>=3){committedUntil=0;target=null;blocked=0;mode++;}
+            if(blocked>=3){if(target!=null)blockedUntil.put(cell(target),now+9000);committedUntil=0;target=null;blocked=0;mode++;}
             pending=false;
         }
         before=self;previousScene=current;
         if(target!=null&&self!=null&&distance(target,self)<36){target=null;committedUntil=0;}
     }
-    private Control pickTarget(List<Control> controls,Control self,boolean hunt){
+    private Control pickTarget(List<Control> controls,Control self,boolean hunt,long now){
         Control best=null;double score=-Double.MAX_VALUE;
         for(Control c:controls)if(hunt&&(c.label().equals("MAP_ENEMY_HERO")||c.label().equals("MAP_ENEMY_STRUCTURE"))){
-            double d=distance(c,self);if(d<35)continue;
-            double q=(c.label().equals("MAP_ENEMY_HERO")?2.0:1.)-d/1200.-.08*memory.read(cell(c)).visits();
+            double d=distance(c,self);if(d<35||blockedUntil.getOrDefault(cell(c),0L)>now)continue;
+            double q=(c.label().equals("MAP_ENEMY_HERO")?4.0:1.)-d/1200.-.10*Math.log1p(memory.read(cell(c)).visits())+.5*memory.read("encounter/"+cell(c)).value();
             if(q>score){score=q;best=c;}
         }
-        if(best!=null)return best;
+        if(best!=null){
+            // When only a structure is known, approach the surrounding lane without using the tower itself as a tap target.
+            if(best.label().equals("MAP_ENEMY_STRUCTURE")){
+                double d=distance(best,self);
+                if(d>170){int x=(int)Math.round(best.x()+110*(self.x()-best.x())/d),y=(int)Math.round(best.y()+110*(self.y()-best.y())/d);
+                    return new Control("MAP_ENEMY_STRUCTURE",x,y);}
+            }
+            return best;
+        }
         // Explore unvisited sectors when no enemy markers remain; these are navigation goals, not entities.
         for(int y=200;y<=800;y+=200)for(int x=200;x<=800;x+=200){
             Control candidate=new Control("MAP_EXPLORE",x,y);
-            double d=distance(candidate,self);if(d<100||d>600)continue;
-            var v=memory.read(cell(candidate));double q=1/Math.sqrt(1+v.visits())-.001*d;
+            double d=distance(candidate,self);if(d<100||d>600||blockedUntil.getOrDefault(cell(candidate),0L)>now)continue;
+            var v=memory.read(cell(candidate));double q=1/Math.sqrt(1+v.visits())-.001*d+.70*memory.read("encounter/"+cell(candidate)).value();
             if(q>score){score=q;best=candidate;}
         }return best;
     }
@@ -69,12 +83,19 @@ final class CuriousExplorer {
     OnlinePolicy.Choice plan(List<Control> controls,OnlinePolicy.State state,long now,boolean hunt){
         Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
         if(!inMatch(state.stage())||!joystick(stick))return null;
-        if(state.enemy()!=null||get(controls,"ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER","ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO")!=null){target=null;committedUntil=0;return null;}
+        if(state.enemy()!=null){target=null;committedUntil=0;return null;}
         Control self=get(controls,"MAP_SELF");
         boolean edge=self!=null&&(self.x()<140||self.x()>860||self.y()<140||self.y()>860);
         if(edge&&target!=null&&(target.x()<140||target.x()>860||target.y()<140||target.y()>860)){target=null;committedUntil=0;}
+        boolean track=target!=null&&target.label().equals("MAP_ENEMY_HERO");
+        if(track&&self!=null){
+            Control refreshed=null;double nearest=180;
+            for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO")&&distance(c,target)<nearest){nearest=distance(c,target);refreshed=c;}
+            if(refreshed!=null)target=refreshed;
+            else if(now-lastPlan>1600)committedUntil=0;
+        }
         if(now>=committedUntil||steps==0||hunt&&!edge&&!committedHunt&&get(controls,"MAP_ENEMY_HERO")!=null){
-            target=self==null?null:edge?new Control("MAP_EXPLORE",Math.max(240,Math.min(760,self.x())),Math.max(240,Math.min(760,self.y()))):pickTarget(controls,self,hunt);
+            target=self==null?null:edge?new Control("MAP_EXPLORE",Math.max(240,Math.min(760,self.x())),Math.max(240,Math.min(760,self.y()))):pickTarget(controls,self,hunt,now);
             committedHunt=target!=null&&(target.label().equals("MAP_ENEMY_HERO")||target.label().equals("MAP_ENEMY_STRUCTURE"));
             if(target!=null){
                 double d=distance(self,target);if(d<1)return null;
@@ -92,13 +113,13 @@ final class CuriousExplorer {
                 if(selected==null)return null;
                 dx=selected.x()/1000f;dy=selected.y()/1000f;
             }
-            committedUntil=now+3500;steps++;
+            committedUntil=now+2500;lastPlan=now;steps++;
         }else if(self!=null&&target!=null){
             double d=distance(self,target);
             if(d>35){float tx=(float)((target.x()-self.x())/d),ty=(float)((target.y()-self.y())/d);
-                if(tx*dx+ty*dy>.2f){dx=.7f*dx+.3f*tx;dy=.7f*dy+.3f*ty;}}
+                if(track){dx=tx;dy=ty;}else if(tx*dx+ty*dy>.2f){dx=.7f*dx+.3f*tx;dy=.7f*dy+.3f*ty;}}
         }
-        String name=target==null?"Explorar terreno":target.label().equals("MAP_ENEMY_HERO")?"Buscar rival en minimapa":target.label().equals("MAP_ENEMY_STRUCTURE")?"Avanzar a territorio enemigo":"Explorar sector del minimapa";
+        String name=target==null?"Patrullar buscando rivales":target.label().equals("MAP_ENEMY_HERO")?"Buscar rival en minimapa":target.label().equals("MAP_ENEMY_STRUCTURE")?"Avanzar a territorio enemigo":"Buscar contacto en sector";
         return new OnlinePolicy.Choice(new Move(name,stick,dx,dy,560),committedHunt?"hunt":"explore",state);
     }
     void completed(OnlinePolicy.Choice c){pending=c.arm().equals("explore")||c.arm().equals("hunt");if(pending){actualX=c.move().dx();actualY=c.move().dy();}}

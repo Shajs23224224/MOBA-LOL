@@ -125,7 +125,7 @@ final class OnlinePolicy {
             double score=e.value+.43*Math.sqrt(Math.log(total+2)/(1.+e.visits));
             if(CombatNetwork.supports(c))score+=.35*combat.predict(c)+.30*tactical.preference(c)+.35*experts.predict(c);
             if(c.move.control().equals(initial.control()))score+=.035;
-            score+=tactics.bonus(c,now);
+            score+=tactics.bonus(c,now)+tactics.timing.bonus(c,now);
             scores[idx++]=score;
         }
         return brain.select(options,scores);
