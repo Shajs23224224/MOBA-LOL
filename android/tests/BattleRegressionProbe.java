@@ -24,6 +24,15 @@ final class BattleRegressionProbe {
         var s=OnlinePolicy.State.from(e,1536);t.track(e,1536,2400);
         var choice=t.engage(null,e,s,2400);check(choice!=null&&choice.move().dx()>0,"pursue distant hostiles");
         var close=new ArrayList<>(c);close.add(new Control("ENEMY",830,290,18));var sc=OnlinePolicy.State.from(close,1536);t.track(close,1536,3000);
+        var uncertain=new ArrayList<>(c);
+        var player=get(c,"PLAYER");
+        uncertain.add(new Control("ENEMY",player.x()+205,player.y(),20));
+        var middle=OnlinePolicy.State.from(uncertain,1536).tracked(-1);
+        check(t.engage(null,uncertain,middle,3000).move().dx()>.9,"close the gap when identity is ambiguous");
+        int[] segmented=new int[768*346];Arrays.fill(segmented,0xff688b58);
+        rect(segmented,768,570,115,614,120,0xff181818);
+        for(int x=571;x<=610;x+=7)rect(segmented,768,x,116,x+4,119,0xffe93636);
+        check(get(BattleVision.scan(segmented,768,346,768,346),"ENEMY")!=null,"segmented hostile track outside center");
         var retreat=new OnlinePolicy.Choice(new Move("Retirada",get(close,"JOYSTICK"),-1,0,500),"moveBack",sc);
         check(t.engage(retreat,close,sc,3000).arm().equals("attack"),"counterattack rather than avoid");
         var low=scene(13,false);t.track(low,1536,3700);t.track(low,1536,4400);

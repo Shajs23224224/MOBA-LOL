@@ -14,6 +14,12 @@ final class SiegeReasoningProbe {
         var f=map(200,700,true);var s=OnlinePolicy.State.from(f,1000);tower.observe(f,s,1000);plan.observe(f,s,1000);
         var toward=plan.plan(f,s,tower,1000);check(toward!=null&&toward.move().dx()>0&&toward.move().dy()<0,"strategic initial advance");
         check(!TargetSafety.mayAttack(f,s),"minimap tower and core cannot authorize combat");
+        var contact=map(200,700,true);
+        contact.add(new Control("MAP_ENEMY_HERO",130,690));
+        var intercept=plan.plan(contact,s,tower,1150);
+        check(intercept!=null&&intercept.move().dx()<-.8,"new nearby rival interrupts cached tower route");
+        check(!TargetSafety.mayAttack(contact,s),"map contact only steers");
+        check(plan.plan(f,s,tower,1300).move().dx()>0,"lost contact resumes advance");
         var axis=MapOrientation.infer(f);check(axis!=null&&axis.x()>.6&&axis.y()<-.6,"core-to-core orientation");
         f=map(410,490,true);s=OnlinePolicy.State.from(f,1000);tower.observe(f,s,3000);plan.observe(f,s,3000);
         var wait=plan.plan(f,s,tower,3000);check(wait!=null&&plan.status().contains("oleada"),"waiting still patrols");

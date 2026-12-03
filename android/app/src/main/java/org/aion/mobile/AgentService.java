@@ -416,6 +416,14 @@ public class AgentService extends AccessibilityService {
                 else if(state.enemy()!=null){releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
             }
         }
+        // Once the rival is in sight, ordinary travel yields to closing distance or a ready basic.
+        if(state.enemy()!=null&&choice!=null&&!TargetSafety.offensive(choice)
+                &&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)
+                &&choice.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK")
+                &&!choice.arm().equals("tower/retreat")&&!choice.arm().equals("moveBack")){
+            var contact=learner.tactics.engage(null,controls,state,now);
+            if(contact!=null)choice=contact;
+        }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
         if(state.enemy()==null&&!learner.tactics.retreat(now)){
@@ -667,6 +675,7 @@ public class AgentService extends AccessibilityService {
             boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack");
             MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):choice.before().enemy()!=null?motor.pursuit(m.dx(),m.dy(),m.duration()):motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo")||choice.arm().equals("nav/recover"));
             actual=new OnlinePolicy.Choice(new MatchPolicy.Move(m.name(),m.control(),command.x(),command.y(),command.durationMs()),choice.arm(),choice.before());
+            float previousX=endX,previousY=endY;
             path.moveTo(endX,endY);
             endX=Math.max(1,Math.min(sw-2,originX+command.x()*radius));endY=Math.max(1,Math.min(sh-2,originY+command.y()*radius));
             path.lineTo(endX,endY);
@@ -675,6 +684,11 @@ public class AgentService extends AccessibilityService {
                 for(float[] point:MotorIntent.holdTail(endX,endY,endX-originX,endY-originY,command.durationMs()))
                     path.lineTo(Math.max(1,Math.min(sw-2,point[0])),Math.max(1,Math.min(sh-2,point[1])));
                 held=null;builder.addStroke(new GestureDescription.StrokeDescription(path,0,command.durationMs(),false));
+            }else if(held!=null&&Math.hypot(endX-previousX,endY-previousY)<2){
+                endX=previousX;endY=previousY;
+                Path steady=new Path();steady.moveTo(endX,endY);
+                held=held.continueStroke(steady,0,command.durationMs(),true);
+                builder.addStroke(held);
             }else{
                 int slideMs=reactive?45:85;holdMs=command.durationMs()-slideMs;
                 held=held==null?new GestureDescription.StrokeDescription(path,0,slideMs,true):held.continueStroke(path,0,slideMs,true);builder.addStroke(held);

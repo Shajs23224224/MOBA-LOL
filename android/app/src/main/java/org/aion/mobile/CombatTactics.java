@@ -92,15 +92,13 @@ final class CombatTactics {
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
         Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
         if(preferred!=null&&TargetSafety.offensive(preferred)&&ready(preferred.arm(),now))return timing.aim(preferred);
-        if(attack!=null&&s.distance()<=.16&&ready("attack",now)&&timing.urgent(now))
+        double reach=s.targetId()<0?.105:.16;
+        if(attack!=null&&s.distance()<=reach&&ready("attack",now))
             return new OnlinePolicy.Choice(new Move("Iniciar ataque",attack,0,0,80),"attack",s);
-        if(preferred!=null&&!TargetSafety.offensive(preferred)&&!preferred.arm().equals("fixed")&&!preferred.arm().equals("moveBack")&&!preferred.arm().startsWith("macro/REPLEGARSE"))return preferred;
-        if(stick!=null&&s.distance()>.16){
+        if(stick!=null&&s.distance()>reach){
             float dx=s.enemy().x()-s.player().x(),dy=s.enemy().y()-s.player().y(),len=(float)Math.hypot(dx,dy);
             if(len>1)return new OnlinePolicy.Choice(new Move("Perseguir rival visible",stick,dx/len,dy/len,510),"move510",s);
         }
-        if(attack!=null&&s.distance()<=.16&&ready("attack",now))
-            return new OnlinePolicy.Choice(new Move("Ataque básico",attack,0,0,80),"attack",s);
         if(stick!=null&&s.distance()>.01&&s.distance()<=.16){
             float x=s.enemy().x()-s.player().x(),y=s.enemy().y()-s.player().y(),len=(float)Math.hypot(x,y);
             int side=((int)(now/1500)%2==0)?1:-1;

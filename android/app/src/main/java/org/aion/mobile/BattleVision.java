@@ -52,7 +52,7 @@ final class BattleVision {
                 while(x<w-2&&color(rgb[y*w+x])==k)x++;
                 // Health and rage tracks can contain thin level/half-resource separators.
                 // Bridge only short gaps between horizontal runs of the same team color.
-                while((k==1||k==2&&start>w*.34&&start<w*.63&&y>h*.21&&y<h*.61)&&x-start<Math.max(8,w*.105)){
+                while((k==1||k==2)&&x-start<Math.max(8,w*.105)){
                     int next=x,maxGap=Math.max(2,w/170);
                     while(next<w-2&&next-x<=maxGap&&color(rgb[y*w+next])==0)next++;
                     if(next==x||next-x>maxGap||next>=w-2||color(rgb[y*w+next])!=k)break;

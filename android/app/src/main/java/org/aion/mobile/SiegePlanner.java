@@ -87,6 +87,18 @@ final class SiegePlanner {
         if(c.label().equals("MAP_ENEMY_STRUCTURE"))return towers.stream().anyMatch(k->d(c,k.marker)<50&&now-k.seen<=10000);
         return false;
     }
+    private Control nearbyRival(List<Control> controls,Control self,long now){
+        Control nearest=null;
+        double radius=360;
+        for(Control marker:controls){
+            if(!marker.label().equals("MAP_ENEMY_HERO"))continue;
+            double distance=d(self,marker);
+            if(distance>=radius||core!=null&&d(core,marker)<120)continue;
+            boolean protectedByTower=towers.stream().anyMatch(t->now-t.seen<=10000&&d(t.marker,marker)<120);
+            if(!protectedByTower){nearest=marker;radius=distance;}
+        }
+        return nearest;
+    }
     private Control chooseObjective(List<Control> controls,Control self,long now){
         Control best=null;double top=-1e9;
         boolean centralStart=axis!=null&&axis.progress(self)<axis.length()*.52;
@@ -107,11 +119,6 @@ final class SiegePlanner {
             for(Control wave:controls)if(wave.label().equals("MAP_ALLY_WAVE")&&d(wave,c)<230)q+=135;
             if(world!=null)q-=world.objectivePenalty(self,c);
             if(q>top){top=q;best=c;}
-        }
-        // Intercept visible map hero only if nearby and not shielded by a structure.
-        for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO")&&d(self,c)<360){
-            boolean shielded=false;for(Known k:towers)if(d(k.marker,c)<120)shielded=true;
-            if(!shielded&&(best==null||d(self,c)<d(self,best)*1.2))return c;
         }
         if(best!=null)return best;
         // A cropped red portrait is only a navigation hint, never combat authorization.
@@ -179,8 +186,9 @@ final class SiegePlanner {
             else {status="Recuperar minimapa · avanzar hacia zona roja";return walk(stick,s,axis.x(),axis.y(),320);}
         }
         boolean cover=tower.safeCover();
-        if(objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
-            Control next=chooseObjective(controls,self,now);
+        Control rival=nearbyRival(controls,self,now);
+        if(rival!=null||objective!=null&&objective.label().equals("MAP_ENEMY_HERO")||objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
+            Control next=rival!=null?rival:chooseObjective(controls,self,now);
             if(next==null)return null;
             if(objective==null||d(next,objective)>55||!next.label().equals(objective.label())){waypoint=null;goal=null;waitSince=0;}
             objective=next;objectiveLane=lane(next);planAt=now;
