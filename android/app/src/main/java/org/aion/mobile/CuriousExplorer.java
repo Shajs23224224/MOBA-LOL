@@ -13,7 +13,7 @@ final class CuriousExplorer {
     private int[] previousScene;
     private float dx,dy,actualX,actualY;private long committedUntil;
     private int blocked,steps,mode;
-    private boolean pending,committedHunt;
+    private boolean pending,committedHunt,creditGoal;
     float reward;
     CuriousExplorer(OnlinePolicy.Memory memory,SessionMemory log){this.memory=memory;this.log=log;}
     private static String cell(Control c){return "curiosity/cell/"+Math.min(9,c.x()/100)+"/"+Math.min(9,c.y()/100);}
@@ -31,7 +31,7 @@ final class CuriousExplorer {
             double progress=0;boolean moved=false;
             if(self!=null&&before!=null){
                 moved=distance(before,self)>=12;
-                if(target!=null)progress=(distance(before,target)-distance(self,target))/100.;
+                if(creditGoal&&target!=null)progress=(distance(before,target)-distance(self,target))/100.;
                 if(moved){
                     var v=memory.read(cell(self));float novelty=(float)(1/Math.sqrt(1+v.visits()));
                     reward=(float)Math.max(-1,Math.min(1,.45*novelty+.55*progress));
@@ -44,14 +44,14 @@ final class CuriousExplorer {
             if(state.enemy()!=null){
                 reward=Math.min(1,reward+.65f);
                 if(self!=null)update("encounter/"+cell(self),1);
-                if(target!=null)update("encounter/"+cell(target),1);
+                if(creditGoal&&target!=null)update("encounter/"+cell(target),1);
             }else if(moved&&self!=null)update("encounter/"+cell(self),-.12f);
             blocked=moved?0:blocked+1;
             int heading=Math.floorMod((int)Math.round(Math.atan2(actualY,actualX)*8/Math.PI),16);
             update("curiosity/heading/"+heading,reward);
             log.add(SessionMemory.Kind.TACTIC,"curiosity",reward,moved?1:0,heading,(float)progress);
             // After repeated no-progress observations, choose a new direction rather than oscillate.
-            if(blocked>=3){if(target!=null)blockedUntil.put(cell(target),now+9000);committedUntil=0;target=null;blocked=0;mode++;}
+            if(blocked>=3){if(creditGoal&&target!=null)blockedUntil.put(cell(target),now+9000);committedUntil=0;target=null;blocked=0;mode++;}
             pending=false;
         }
         before=self;previousScene=current;
@@ -145,5 +145,11 @@ final class CuriousExplorer {
         String name=target==null?"Patrullar buscando rivales":target.label().startsWith("MAP_ENEMY_HERO")?"Buscar rival en minimapa":(target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"))?"Avanzar a territorio enemigo":"Buscar contacto en sector";
         return new OnlinePolicy.Choice(new Move(name,stick,dx,dy,560),committedHunt?"hunt":"explore",state);
     }
-    void completed(OnlinePolicy.Choice c){pending=c.arm().equals("explore")||c.arm().equals("hunt");if(pending){actualX=c.move().dx();actualY=c.move().dy();}}
+    void completed(OnlinePolicy.Choice c){
+        creditGoal=c.arm().equals("explore")||c.arm().equals("hunt");
+        // The siege scheduler often executes the actual search movement. Curiosity must
+        // learn from it too, without falsely assigning credit to an unexecuted scout goal.
+        pending=(creditGoal||c.arm().equals("siege/route")||c.arm().equals("nav/recover")||c.arm().equals("siege/farmApproach"))&&joystick(c.move().control());
+        if(pending){actualX=c.move().dx();actualY=c.move().dy();}
+    }
 }

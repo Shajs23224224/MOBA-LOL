@@ -103,7 +103,10 @@ final class SiegePlanner {
             double distance=d(self,marker);
             if(core!=null&&d(core,marker)<120)continue;
             // Retain the current trail when similarly distant rivals trade places.
-            double cost=distance+(marker.label().endsWith("_HINT")?180:0)-(hunting&&d(objective,marker)<85?70:0);
+            String encounter="encounter/curiosity/cell/"+Math.min(9,marker.x()/100)+"/"+Math.min(9,marker.y()/100);
+            var experience=memory.read(encounter);
+            double cost=distance+(marker.label().endsWith("_HINT")?180:0)-(hunting&&d(objective,marker)<85?70:0)
+                -55*experience.value()*Math.min(1,experience.visits()/3.);
             if(cost>=bestCost)continue;
             boolean protectedByTower=towers.stream().anyMatch(t->now-t.seen<=10000&&d(t.marker,marker)<120);
             if(!protectedByTower){nearest=marker;bestCost=cost;}

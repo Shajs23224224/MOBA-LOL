@@ -29,6 +29,13 @@ final class ExplorationProbe {
         check(e.reward>0 && mem.read("curiosity/cell/2/7").visits()==1,"new cell and progress reward");
         var still=e.plan(c,state,1600);check(still.move().dx()>0&&still.move().dy()<0,"direction commitment");
         e.completed(still);e.observe(c,state,2300);check(e.reward<0,"no movement penalty");
+        var realRoute=new CuriousExplorer(mem,new SessionMemory());
+        realRoute.observe(c,state,3000);
+        var route=new OnlinePolicy.Choice(new Move("Intercepción",get(c,"JOYSTICK"),1,0,480),"siege/route",state);
+        realRoute.completed(route);
+        var advanced=scene(330,680);advanced.add(new Control("ENEMY",560,250,32));
+        realRoute.observe(advanced,OnlinePolicy.State.from(advanced,1000),3500);
+        check(realRoute.reward>0&&mem.read("encounter/curiosity/cell/3/6").visits()>0,"actual siege hunt feeds curiosity and discovered contact reward");
         // Pixel fixtures test color/geometry logic, not gameplay skill.
         int w=230,h=200;int[] pixels=new int[w*h];Arrays.fill(pixels,0xff343c44);
         glyph(pixels,w,50,170,0xff52bbdf);glyph(pixels,w,75,155,0xff52bbdf);
