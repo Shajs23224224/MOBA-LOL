@@ -243,7 +243,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        targetTracker.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        targetTracker.reset();mapTracker.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -328,6 +328,7 @@ public class AgentService extends AccessibilityService {
             +" · Círculo verde: "+(mapSelf==null?"sin posición confirmada":(mapSelf.x()/10)+"%, "+(mapSelf.y()/10)+"%");
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now);
+        teamStatus+=" · Seguimiento: "+targetTracker.status();
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
         learner.towers.observe(controls,state,now);

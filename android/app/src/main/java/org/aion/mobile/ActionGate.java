@@ -60,7 +60,11 @@ final class ActionGate {
                 if(!skill||n!=i)return false; // even an allegedly basic attack/upgrade may overlap an actual skill
             }
         }
-        if(!skill)return !TargetSafety.offensive(c)||TargetSafety.mayAttack(controls,s);
+        if(!skill){
+            if(!TargetSafety.offensive(c))return true;
+            if(s.targetId()<0&&s.enemy()!=null&&!a.startsWith("tower/")&&!a.startsWith("siege/"))return false;
+            return TargetSafety.mayAttack(controls,s);
+        }
         if(dash&&dyrroth&&mobility&&n==2){
             Control ready=get(controls,"HUD/DYRROTH_READY/2","SKILL 2","HABILIDAD 2");
             return close(tap,ready,s.screenWidth(),.022)&&Math.hypot(c.move().dx(),c.move().dy())>.65;

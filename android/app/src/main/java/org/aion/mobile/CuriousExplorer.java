@@ -59,12 +59,12 @@ final class CuriousExplorer {
     }
     private Control pickTarget(List<Control> controls,Control self,boolean hunt,long now){
         Control best=null;double score=-Double.MAX_VALUE;
-        for(Control c:controls)if(hunt&&(c.label().equals("MAP_ENEMY_HERO")||c.label().equals("MAP_ENEMY_STRUCTURE"))){
-            double d=distance(c,self);if(d<35&&c.label().equals("MAP_ENEMY_HERO")||blockedUntil.getOrDefault(cell(c),0L)>now)continue;
-            double q=(c.label().equals("MAP_ENEMY_HERO")?4.0:1.)-d/1200.-.10*Math.log1p(memory.read(cell(c)).visits())+.5*memory.read("encounter/"+cell(c)).value();
+        for(Control c:controls)if(hunt&&(c.label().equals("MAP_ENEMY_HERO")||c.label().equals("MAP_ENEMY_HERO_HINT")||c.label().equals("MAP_ENEMY_STRUCTURE"))){
+            double d=distance(c,self);if(d<35&&c.label().startsWith("MAP_ENEMY_HERO")||blockedUntil.getOrDefault(cell(c),0L)>now)continue;
+            double q=(c.label().equals("MAP_ENEMY_HERO")?4.0:c.label().equals("MAP_ENEMY_HERO_HINT")?1.5:1.)-d/1200.-.10*Math.log1p(memory.read(cell(c)).visits())+.5*memory.read("encounter/"+cell(c)).value();
             if(q>score){score=q;best=c;}
         }
-        if(best!=null&&best.label().equals("MAP_ENEMY_HERO"))return best;
+        if(best!=null&&best.label().startsWith("MAP_ENEMY_HERO"))return best;
         if(best!=null){
             if(best.label().equals("MAP_ENEMY_STRUCTURE")){
                 double d=distance(best,self);
@@ -96,17 +96,18 @@ final class CuriousExplorer {
         Control self=get(controls,"MAP_SELF","MAP_SELF_HINT");
         boolean edge=self!=null&&(self.x()<140||self.x()>860||self.y()<140||self.y()>860);
         if(edge&&target!=null&&(target.x()<140||target.x()>860||target.y()<140||target.y()>860)){target=null;committedUntil=0;}
-        boolean track=target!=null&&target.label().equals("MAP_ENEMY_HERO");
+        boolean track=target!=null&&target.label().startsWith("MAP_ENEMY_HERO");
         if(track&&self!=null){
             Control refreshed=null;double nearest=180;
             for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO")&&distance(c,target)<nearest){nearest=distance(c,target);refreshed=c;}
-            if(refreshed!=null)target=refreshed;
+            if(refreshed==null)for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO_HINT")&&distance(c,target)<nearest){nearest=distance(c,target);refreshed=c;}
+            if(refreshed!=null)target=refreshed;else if(target.label().endsWith("_HINT")){target=null;committedUntil=0;}
             else if(now-lastPlan>1600)committedUntil=0;
         }
         if(now>=committedUntil||steps==0||hunt&&!edge&&!committedHunt&&get(controls,"MAP_ENEMY_HERO")!=null){
             target=self==null?null:edge?new Control("MAP_EXPLORE",Math.max(240,Math.min(760,self.x())),Math.max(240,Math.min(760,self.y()))):pickTarget(controls,self,hunt,now);
             if(edge&&orientation!=null&&orientation.progress(self)<orientation.length()*.45){Control front=MapOrientation.frontier(orientation,self);if(front!=null&&distance(front,self)>80)target=front;}
-            committedHunt=target!=null&&(target.label().equals("MAP_ENEMY_HERO")||target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"));
+            committedHunt=target!=null&&(target.label().startsWith("MAP_ENEMY_HERO")||target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"));
             if(target!=null){
                 double d=distance(self,target);if(d<1)return null;
                 dx=(float)((target.x()-self.x())/d);dy=(float)((target.y()-self.y())/d);
@@ -130,7 +131,7 @@ final class CuriousExplorer {
             if(d>35){float tx=(float)((target.x()-self.x())/d),ty=(float)((target.y()-self.y())/d);
                 if(track){dx=tx;dy=ty;}else if(tx*dx+ty*dy>.2f){dx=.7f*dx+.3f*tx;dy=.7f*dy+.3f*ty;}}
         }
-        String name=target==null?"Patrullar buscando rivales":target.label().equals("MAP_ENEMY_HERO")?"Buscar rival en minimapa":(target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"))?"Avanzar a territorio enemigo":"Buscar contacto en sector";
+        String name=target==null?"Patrullar buscando rivales":target.label().startsWith("MAP_ENEMY_HERO")?"Buscar rival en minimapa":(target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"))?"Avanzar a territorio enemigo":"Buscar contacto en sector";
         return new OnlinePolicy.Choice(new Move(name,stick,dx,dy,560),committedHunt?"hunt":"explore",state);
     }
     void completed(OnlinePolicy.Choice c){pending=c.arm().equals("explore")||c.arm().equals("hunt");if(pending){actualX=c.move().dx();actualY=c.move().dy();}}

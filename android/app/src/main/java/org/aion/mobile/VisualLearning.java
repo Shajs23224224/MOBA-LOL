@@ -33,6 +33,7 @@ final class VisualLearning {
         }return false;
     }
     List<Control> observe(Bitmap image,List<Control> raw,List<YoloDecoder.Detection> detections,long now){
+        if(!inMatch(stage(raw)))return Collections.emptyList();
         int w=image.getWidth(); List<Control> signals=new ArrayList<>();List<Candidate> next=new ArrayList<>();
         if(now-lastFrame>2500)previous=Collections.emptyList();lastFrame=now;
         boolean ready=model.ready();int count=0;
@@ -52,6 +53,13 @@ final class VisualLearning {
     }
     static void apply(List<Control> controls,List<Control> signals,int width){
         // Weak labels are advisory only. They may not hide current independently detected enemies.
-        controls.addAll(signals);
+        for(Control signal:signals){
+            Control best=null;double dist=width*.022,second=width*.022;
+            for(Control c:controls)if(label(c)>=0&&c.barWidth()>0){
+                double q=Math.hypot(c.x()-signal.x(),c.y()-signal.y());
+                if(q<dist){second=dist;dist=q;best=c;}else if(q<second)second=q;
+            }
+            if(best!=null&&second-dist>width*.005)controls.add(new Control(signal.label(),best.x(),best.y(),signal.barWidth()));
+        }
     }
 }

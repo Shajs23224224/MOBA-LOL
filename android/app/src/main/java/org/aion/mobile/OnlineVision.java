@@ -20,12 +20,13 @@ final class OnlineVision {
     int validationSize(){return validation.size();}
     boolean ready(){return accepted>0&&eligible(metrics(weights));}
     private static boolean valid(float[] x){if(x.length!=INPUT)return false;for(float v:x)if(!Float.isFinite(v)||v<0||v>1)return false;return true;}
+    private static boolean nearDuplicate(float[] a,float[] b){double sum=0;for(int i=0;i<a.length;i++){sum+=Math.abs(a[i]-b[i]);if(sum>a.length*.018)return false;}return true;}
     private static long fingerprint(float[] x){long h=0xcbf29ce484222325L;for(float value:x){h^=Math.round(value*15);h*=0x100000001b3L;}return h;}
     /** Distinct temporal blocks are reserved for validation, independently of predictions. */
     boolean observe(float[] x,int label,long block){
         if(!valid(x)||label<0||label>1)return false;
         long hash=fingerprint(x);
-        for(var list:List.of(replay,validation))for(var s:list)if(s.hash==hash)return false;
+        for(var list:List.of(replay,validation))for(var s:list)if(s.hash==hash||nearDuplicate(s.x,x))return false;
         ArrayList<Sample> destination=Math.floorMod(block,5)==4?validation:replay;
         int limit=destination==validation?VAL:MAX,count=0,index=-1;
         for(int i=0;i<destination.size();i++)if(destination.get(i).label==label){if(index<0)index=i;count++;}

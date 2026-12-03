@@ -62,19 +62,22 @@ final class MiniMapVision {
         // Components of the large core icon must not become extra nearby turrets.
         ArrayList<Control> cores=new ArrayList<>();for(Control c:out)if(c.label().endsWith("_CORE"))cores.add(c);
         out.removeIf(c->c.label().endsWith("_STRUCTURE")&&cores.stream().anyMatch(k->k.label().contains("ENEMY")==c.label().contains("ENEMY")&&Math.hypot(k.x()-c.x(),k.y()-c.y())<48));
-        if(hostiles+allies<4||allies<1||hostiles<1)return Collections.emptyList();
-        Component self=null;double quality=-1;
+        Control allyCore=get(out,"MAP_ALLY_CORE"),enemyCore=get(out,"MAP_ENEMY_CORE");
+        boolean opposingCores=allyCore!=null&&enemyCore!=null&&Math.hypot(allyCore.x()-enemyCore.x(),allyCore.y()-enemyCore.y())>650;
+        if((hostiles+allies<4&&!opposingCores)||allies<1||hostiles<1)return Collections.emptyList();
+        Component self=null;double quality=-1,second=-1;List<Component> rings=new ArrayList<>();
         for(Component c:green)if((portrait(c,h)||edgePortrait(c,w,h))&&selfRing(c)){
             double ratio=(double)Math.min(c.width,c.height)/Math.max(c.width,c.height);
             double q=ratio*c.area*c.rim*(c.sectors/12.0)*(1-c.core)*(portrait(c,h)?1:.7);
-            if(q>quality){quality=q;self=c;}
+            rings.add(c);if(q>quality){second=quality;quality=q;self=c;}else second=Math.max(second,q);
         }
-        if(self!=null){
+        if(self!=null&&second<quality*.78){
             Control me=marker("MAP_SELF",self,w,h);
             // Red/blue pixels inside the player's portrait belong to its artwork, not the opposing team.
-            out.removeIf(c->Math.hypot(c.x()-me.x(),c.y()-me.y())<75);
+            double radius=Math.max(self.width()*500.0/w,self.height()*500.0/h);
+            out.removeIf(c->!c.label().endsWith("_CORE")&&!c.label().endsWith("_STRUCTURE")&&Math.hypot(c.x()-me.x(),c.y()-me.y())<radius+12);
             out.add(me);
-        }
+        }else if(self!=null){for(Component c:rings)out.add(new Control("MAP_SELF_CANDIDATE",c.centerX()*1000/w,c.centerY()*1000/h,c.area));}
         // Tile costs are soft observations: black/dark rock is expensive, road/base/river are cheaper.
         // Team markers do not become terrain or direct taps.
         for(int gy=0;gy<18;gy++)for(int gx=0;gx<18;gx++){

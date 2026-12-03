@@ -29,6 +29,10 @@ final class ScreenSemantics {
                 Matcher kda=Pattern.compile("^KDA[: ]+([0-9]{1,2})\\s*/\\s*[0-9]{1,2}\\s*/\\s*[0-9]{1,2}$").matcher(s);
                 if(kda.matches())out.add(new Control("HUD/KILLS",x,y,Integer.parseInt(kda.group(1))));
             }
+            if(yy<.16&&xx<.45){
+                Matcher ping=Pattern.compile("^([0-9]{1,4})\\s*MS$").matcher(s);
+                if(ping.matches()&&Integer.parseInt(ping.group(1))<=999)out.add(new Control("HUD/PING_MS",x,y,Integer.parseInt(ping.group(1))));
+            }
             if(yy<.30){
                 Matcher gold=Pattern.compile("^[\\$]\\s*([0-9]{1,6})$").matcher(s);
                 if(gold.matches())out.add(new Control("HUD/GOLD",x,y,Integer.parseInt(gold.group(1))));

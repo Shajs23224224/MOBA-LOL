@@ -40,6 +40,7 @@ final class CombatTactics {
         for(Control c:controls)if(hero(c)&&TargetSafety.visibleHostile(c,controls,width)){
             double d=dist(player,c,width);double score=1.6-5*d;
             if(c.barWidth()>0&&c.barWidth()<15&&d<.16)score+=.20;
+            for(Control signal:controls)if(signal.label().equals("LEARNED/HOSTILE_APPEARANCE")&&signal.barWidth()>=90&&dist(signal,c,width)<.012){score+=.10;break;}
             if(locked!=null&&dist(locked,c,width)<.045)score+=.26;
             if(score>value){value=score;best=c;}
         }

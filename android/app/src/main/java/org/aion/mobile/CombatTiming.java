@@ -71,6 +71,7 @@ final class CombatTiming {
             velocityY=Math.max(-.25,Math.min(.25,((s.enemy().y()-s.player().y())-(previousEnemy.y()-previousPlayer.y()))/w/dt));
             closing=(Math.hypot(previousEnemy.x()-previousPlayer.x(),previousEnemy.y()-previousPlayer.y())/w-s.distance())/dt;
         }else{velocityX=velocityY=closing=0;}
+        Control v=get(controls,"TRACK/VELOCITY");if(v!=null&&v.barWidth()>=70&&s.targetId()>0){velocityX=Math.max(-.25,Math.min(.25,v.x()/1000.));velocityY=Math.max(-.25,Math.min(.25,v.y()/1000.));}
         previousEnemy=s.enemy();previousPlayer=s.player();lastSeen=now;previousState=s;
         for(var it=cooldown.entrySet().iterator();it.hasNext();){
             var entry=it.next();Cast c=entry.getValue();long age=now-c.at;

@@ -64,6 +64,7 @@ final class DyrrothTactics {
             vy=Math.max(-.20,Math.min(.20,((s.enemy().y()-s.player().y())-(enemy.y()-player.y()))/w/dt));
             peakEnemy=Math.max(peakEnemy,s.enemy().barWidth());
         }else{vx=vy=0;peakEnemy=s.enemy()==null?0:s.enemy().barWidth();if(enemy!=null){phase=0;firstDash=null;defenseUntil=0;previous="start";}}
+        Control v=get(controls,"TRACK/VELOCITY");if(v!=null&&v.barWidth()>=70&&s.targetId()>0){vx=Math.max(-.20,Math.min(.20,v.x()/1000.));vy=Math.max(-.20,Math.min(.20,v.y()/1000.));}
         enemy=s.enemy();player=s.player();seen=now;previousState=s;
         if(firstDash!=null){
             Trial t=firstDash;long age=now-t.time;

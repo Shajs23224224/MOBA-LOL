@@ -71,6 +71,17 @@ final class BattleVision {
                 if(resource)continue;
             }
             out.add(new Control(b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));
+            if(b.team==2){
+                int end=b.right,limit=Math.min(w-3,b.left+(int)(w*.095));
+                for(int x=b.right+1;x<=limit;x++){
+                    if(!dark(rgb[b.y()*w+x])||!dark(rgb[Math.max(0,b.top-1)*w+x])||!dark(rgb[Math.min(h-1,b.bottom+1)*w+x]))break;
+                    end=x;
+                }
+                int total=end-b.left+1;
+                if(total>=w*.022&&total<=w*.095&&end-b.right>=2&&end-b.right<Math.max(7,b.width()*3)){
+                    out.add(new Control("VISION/BAR_CENTER",(b.left+end)*sw/(2*w),b.y()*sh/h,Math.round(100f*b.width()/total)));
+                }
+            }
         }
         if(player!=null){
             int px=player.x()*sw/w,py=player.y()*sh/h;
