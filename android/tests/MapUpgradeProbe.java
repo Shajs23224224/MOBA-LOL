@@ -23,6 +23,25 @@ final class MapUpgradeProbe {
         var plan=ex.plan(c,s,1000,true);check(plan!=null&&plan.move().dx()>.5&&plan.move().dy()<-.5&&plan.arm().equals("hunt"),"startup base exit toward rival");
         var nav=new Navigation(mem);nav.steer(plan,c,s);nav.completed(plan.move());
         nav.steer(plan,c,s);check(mem.read(MapOrientation.terrainKey(get(c,"MAP_SELF"),MapOrientation.heading(plan.move().dx(),plan.move().dy()))).value()<0,"blocked direction learned");
+        // Pixel evidence: traversable green corridor to the left, wall to the right.
+        int tw=384,th=174;int[] ground=new int[tw*th];Arrays.fill(ground,0xff171719);
+        for(int yy=68;yy<113;yy++)for(int xx=0;xx<205;xx++)ground[yy*tw+xx]=0xff558844;
+        var local=new ArrayList<>(List.of(new Control("PLAYER",500,250,30),new Control("JOYSTICK",100,400),
+            new Control("ATTACK",900,400),new Control("HUD/HP_PERCENT",500,250,85)));
+        local.addAll(Navigation.terrain(ground,tw,th,192,90));
+        check(get(local,"PATH/0").barWidth()<-18&&get(local,"PATH/8").barWidth()>5,"pixel wall versus traversable corridor");
+        var localState=OnlinePolicy.State.from(local,1000);
+        var localNav=new Navigation(mem);
+        var recovery=localNav.localRecovery(local,localState,null);
+        check(recovery!=null&&recovery.move().dx()<-.5,"local navigation without map");
+        var lobby=new LobbyPolicy(LobbyPolicy.Mode.MANUAL,false);
+        check(lobby.useBattleVision(local),"confirmed local terrain skips slow lobby OCR without minimap");
+        local.add(new Control("HUD/MODE_SELECTOR",500,250));check(!lobby.useBattleVision(local),"real selector still uses menu OCR");
+        local.removeIf(x->x.label().equals("HUD/MODE_SELECTOR"));
+        local.removeIf(x->x.label().startsWith("PATH/"));
+        for(int i=0;i<16;i++)local.add(new Control("PATH/"+i,(int)(Math.cos(i*Math.PI/8)*1000),(int)(Math.sin(i*Math.PI/8)*1000),-80));
+        check(localNav.localRecovery(local,localState,null)==null,"do not walk through only blocked paths");
+        check(localNav.steer(recovery,local,localState)==null,"reject movement into all observed walls");
         var tracker=new MapTracker();tracker.stabilize(c,1000);
         var jump=map(true);tracker.stabilize(jump,1500);check(get(jump,"MAP_SELF")==null&&get(jump,"MAP_SELF_HINT")!=null,"reject isolated map jump");
         var jump2=map(true);tracker.stabilize(jump2,2000);check(get(jump2,"MAP_SELF")!=null,"confirmed relocation accepted");

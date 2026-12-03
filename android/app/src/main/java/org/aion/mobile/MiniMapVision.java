@@ -106,6 +106,51 @@ final class MiniMapVision {
         }
         return out;
     }
+    /** Bounded, sticky search of plausible top-left HUD viewports. A layout
+     * change is marked as an unconfirmed self observation for one frame. */
+    static final class HudReader {
+        private static final double[][] BOXES={
+            {.055,0,.45,.345}, {.015,0,.410,.345}, {.055,.025,.450,.370}, {.025,0,.475,.390}
+        };
+        private int layout,misses;
+        void reset(){layout=misses=0;}
+        private static List<Control> crop(int[] rgb,int w,int h,int screenH,int index){
+            double[] b=BOXES[index];
+            int l=(int)(screenH*b[0]),t=(int)(screenH*b[1]),r=Math.min(w,(int)(screenH*b[2])),bottom=Math.min(h,(int)(screenH*b[3]));
+            int cw=r-l,ch=bottom-t;
+            if(cw<64||ch<52||l<0||t<0||rgb.length!=w*h)return List.of();
+            int[] map=new int[cw*ch];
+            for(int y=0;y<ch;y++)System.arraycopy(rgb,(y+t)*w+l,map,y*cw,cw);
+            return scan(map,cw,ch);
+        }
+        private static int quality(List<Control> c){
+            if(c.isEmpty())return -1;
+            int score=get(c,"MAP_SELF")==null?0:50;
+            for(Control m:c)if(m.label().matches("MAP_(ALLY|ENEMY)_(CORE|STRUCTURE)"))score+=3;
+            if(MapOrientation.infer(c)!=null)score+=12;
+            return score;
+        }
+        List<Control> read(int[] rgb,int w,int h,int screenH){
+            List<Control> result=crop(rgb,w,h,screenH,layout);
+            int original=layout;
+            if(get(result,"MAP_SELF")!=null)misses=0;
+            else if(++misses>=2){
+                misses=0;int best=quality(result);
+                for(int i=0;i<BOXES.length;i++)if(i!=original){
+                    List<Control> option=crop(rgb,w,h,screenH,i);int q=quality(option);
+                    if(q>best+8){best=q;result=option;layout=i;}
+                }
+            }
+            if(result.isEmpty())return result;
+            var out=new ArrayList<>(result);
+            if(layout!=original){
+                Control self=get(out,"MAP_SELF");
+                if(self!=null){out.remove(self);out.add(new Control("MAP_SELF_CANDIDATE",self.x(),self.y(),self.barWidth()));}
+            }
+            out.add(new Control("HUD/MAP_LAYOUT",0,0,layout));
+            return out;
+        }
+    }
     private static boolean core(Component c,int w,int h){
         double x=c.x/(double)w,y=c.y/(double)h;
         boolean corner=x>.72&&y<.24||x<.28&&y>.72;

@@ -25,6 +25,7 @@ public class AgentService extends AccessibilityService {
     private CuriousExplorer explorer;
     private SkillUpgrade upgrades;
     private final MapTracker mapTracker=new MapTracker();
+    private final MiniMapVision.HudReader mapReader=new MiniMapVision.HudReader();
     private final TargetTracker targetTracker=new TargetTracker();
     private final CombatBalance balance=new CombatBalance();
     private int gestureFailures;private boolean compatibleGestures;
@@ -263,7 +264,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        targetTracker.reset();mapTracker.reset();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        targetTracker.reset();mapTracker.reset();mapReader.reset();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -364,7 +365,10 @@ public class AgentService extends AccessibilityService {
             +" · Círculo verde: "+(mapSelf==null?"sin posición confirmada":(mapSelf.x()/10)+"%, "+(mapSelf.y()/10)+"%");
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,learner.dyrroth.active()||lobby.dyrrothConfirmed(),learner.dyrroth.targetLocked(now));
-        teamStatus+=" · Seguimiento: "+targetTracker.status();
+        long traversable=controls.stream().filter(c->c.label().startsWith("PATH/")&&c.barWidth()>=5).count();
+        long corridors=controls.stream().filter(c->c.label().startsWith("PATH/")).count();
+        long tiles=controls.stream().filter(c->c.label().equals("MAP_TERRAIN")).count();
+        teamStatus+=" · Terreno: "+traversable+"/"+corridors+" corredores · mapa "+tiles+"/324 celdas · Seguimiento: "+targetTracker.status();
         learner.brain.performance.frame(controls,state);
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
@@ -498,11 +502,15 @@ public class AgentService extends AccessibilityService {
         if(choice!=null){act(choice,controls,now);return;}
         var continuation=continueMovement(controls,state,now);
         if(continuation!=null){act(continuation,controls,now);return;}
+        if(now-lastCapture<650&&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)&&!learner.dodge.urgent()){
+            var local=navigation.localRecovery(controls,state,learner.towers);
+            if(local!=null&&learner.gate.permit(local,controls,state,now,learner.dyrroth.active(),false)){act(local,controls,now);return;}
+        }
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
         detected+=" · ataque "+(MatchPolicy.get(controls,"ATTACK")==null?"no":"sí");
         detected+=" · héroe enemigo "+(state.enemy()==null?"no":"sí")+" · minimapa "+(MatchPolicy.get(controls,"MAP_SELF")==null?"sin posición":"localizado");
-        report(detected+" · "+controls.size()+" señales · "+learner.dyrroth.status());
+        report(detected+" · terreno "+traversable+"/"+corridors+" · "+controls.size()+" señales · "+learner.dyrroth.status());
         releaseStick();later(state.enemy()!=null||learner.dodge.urgent()?100:250);
     }
     @android.annotation.TargetApi(30)
@@ -530,7 +538,7 @@ public class AgentService extends AccessibilityService {
                 }
                 if(copy==null){releaseStick();later(120);return;}
                 frameWidth=copy.getWidth();frameHeight=copy.getHeight();
-                try{HudVision.add(copy,controls);}catch(RuntimeException err){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
+                try{HudVision.add(copy,controls,mapReader);}catch(RuntimeException err){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
                 if(SystemClock.uptimeMillis()-textAt<650){
                     for(ScreenSemantics.Line line:textLines){
                         String label=MatchPolicy.normalize(line.text());

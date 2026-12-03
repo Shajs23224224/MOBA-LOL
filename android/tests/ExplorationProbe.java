@@ -36,6 +36,24 @@ final class ExplorationProbe {
         ring(pixels,w,150,100,0xffff5555);ring(pixels,w,35,180,0xff70e65e);
         var markers=MiniMapVision.scan(pixels,w,h);
         check(get(markers,"MAP_SELF")!=null&&get(markers,"MAP_ENEMY_HERO")!=null&&get(markers,"MAP_ALLY_STRUCTURE")!=null,"pixel map team recognition");
+        // Shift the map left of the original fixed crop. The reader should
+        // recover its own position using an alternative viewport.
+        int screenH=580,roiW=290,roiH=237;int[] roi=new int[roiW*roiH];Arrays.fill(roi,0xff27272b);
+        int[] offset=pixels.clone();for(int yy=168;yy<=192;yy++)for(int xx=23;xx<=47;xx++)offset[yy*w+xx]=0xff343c44;
+        ring(offset,w,18,180,0xff70e65e);
+        for(int yy=0;yy<h;yy++)System.arraycopy(offset,yy*w,roi,yy*roiW+8,w);
+        var reader=new MiniMapVision.HudReader();List<Control> shifted=List.of();
+        for(int i=0;i<5;i++)shifted=reader.read(roi,roiW,roiH,screenH);
+        check(get(shifted,"MAP_SELF")!=null&&get(shifted,"MAP_ENEMY_STRUCTURE")!=null&&get(shifted,"HUD/MAP_LAYOUT").barWidth()!=0,"shifted HUD position recovered");
+        // With no minimap position, the explorer re-evaluates newly blocked terrain instead of committing blindly.
+        var blind=new ArrayList<>(List.of(new Control("PLAYER",480,250,30),new Control("JOYSTICK",100,450),
+            new Control("ATTACK",900,440),new Control("PATH/0",1000,0,45),new Control("PATH/8",-1000,0,-50)));
+        var localExplorer=new CuriousExplorer(mem,new SessionMemory());var blindState=OnlinePolicy.State.from(blind,1000);
+        var first=localExplorer.plan(blind,blindState,1000);
+        check(first!=null&&first.move().dx()>.8,"local corridor used without map");
+        blind.set(3,new Control("PATH/0",1000,0,-55));blind.set(4,new Control("PATH/8",-1000,0,40));
+        var turn=localExplorer.plan(blind,blindState,1300);
+        check(turn!=null&&turn.move().dx()<-.8,"closed corridor immediately replanned");
         System.out.println("fixture map markers="+markers.size()+" curiosity="+e.reward);
         if(args.length>0){
             var image=javax.imageio.ImageIO.read(new java.io.File(args[0]));

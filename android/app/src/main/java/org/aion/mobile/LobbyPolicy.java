@@ -112,7 +112,8 @@ final class LobbyPolicy {
     }
     boolean useBattleVision(List<Control> controls){
         if(!gameplay(controls)||has(controls,"HUD/MODE_SELECTOR"))return false;
-        boolean battlefield=has(controls,"PLAYER","JUGADOR")&&has(controls,"MAP_SELF")
+        boolean terrain=controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8;
+        boolean battlefield=has(controls,"PLAYER","JUGADOR")&&(has(controls,"MAP_SELF")||terrain)
             &&has(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")
             &&has(controls,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
         return battlefield||inPlay()&&!has(controls,"HUD/LOBBY_GOLD","HUD/LOBBY_BLUE");

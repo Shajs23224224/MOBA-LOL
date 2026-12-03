@@ -162,7 +162,7 @@ final class HudVision {
             out.add(new MatchPolicy.Control("SCENE",col,row,luma(x,y)));
         }
     }
-    static void add(Bitmap source,List<MatchPolicy.Control> out) {
+    static void add(Bitmap source,List<MatchPolicy.Control> out,MiniMapVision.HudReader mapReader) {
         if(source.getWidth()<source.getHeight() || source.getWidth()<256) return;
         int h=Math.round(384f*source.getHeight()/source.getWidth());
         if(h<96)return;
@@ -202,15 +202,16 @@ final class HudVision {
             if(player!=null)v.terrain(player,source,out);
             // Read the map at higher resolution: map coordinates never become screen tap positions.
             int sh=source.getHeight(),sw=source.getWidth();
-            int left=Math.max(0,(int)(sh*.055)),right=Math.min(sw,(int)(sh*.45)),bottom=Math.min(sh,(int)(sh*.345));
-            int mw=right-left,mh=bottom;
+            int mw=Math.min(sw,(int)(sh*.50)),mh=Math.min(sh,(int)(sh*.41));
             if(mw>=64&&mh>=52){
-                Bitmap crop=Bitmap.createBitmap(source,left,0,mw,mh);
-                int targetH=Math.min(256,mh),targetW=Math.max(1,mw*targetH/mh);
-                Bitmap map=Bitmap.createScaledBitmap(crop,targetW,targetH,true);
-                int[] pixels=new int[targetW*targetH];map.getPixels(pixels,0,targetW,0,0,targetW,targetH);
-                out.addAll(MiniMapVision.scan(pixels,targetW,targetH));
-                if(map!=crop)map.recycle();if(crop!=source)crop.recycle();
+                Bitmap crop=Bitmap.createBitmap(source,0,0,mw,mh);
+                float scale=Math.min(1f,740f/sh);
+                int targetW=Math.round(mw*scale),targetH=Math.round(mh*scale);
+                Bitmap region=Bitmap.createScaledBitmap(crop,targetW,targetH,true);
+                try{
+                    int[] pixels=new int[targetW*targetH];region.getPixels(pixels,0,targetW,0,0,targetW,targetH);
+                    out.addAll(mapReader.read(pixels,targetW,targetH,Math.round(sh*scale)));
+                }finally{if(region!=crop)region.recycle();if(crop!=source)crop.recycle();}
             }
             String[] names={"JOYSTICK","ATTACK"};
             int[][] pts={stick,attack};

@@ -94,6 +94,17 @@ final class CuriousExplorer {
         if(!inMatch(state.stage())||!joystick(stick))return null;
         if(state.enemy()!=null){target=null;committedUntil=0;return null;}
         Control self=get(controls,"MAP_SELF","MAP_SELF_HINT");
+        if(self==null){
+            // Do not retain a map waypoint without a known position, nor follow
+            // an old local heading whose freshly sampled corridor has closed.
+            if(target!=null){target=null;committedUntil=0;}
+            double alignment=-1;int ground=-100;
+            for(Control c:controls)if(c.label().startsWith("PATH/")){
+                double a=(c.x()*dx+c.y()*dy)/1000.;
+                if(a>alignment){alignment=a;ground=c.barWidth();}
+            }
+            if(alignment<.80||ground<-15)committedUntil=0;
+        }
         boolean edge=self!=null&&(self.x()<140||self.x()>860||self.y()<140||self.y()>860);
         if(edge&&target!=null&&(target.x()<140||target.x()>860||target.y()<140||target.y()>860)){target=null;committedUntil=0;}
         boolean track=target!=null&&target.label().startsWith("MAP_ENEMY_HERO");
@@ -113,7 +124,7 @@ final class CuriousExplorer {
                 dx=(float)((target.x()-self.x())/d);dy=(float)((target.y()-self.y())/d);
             }else{
                 Control selected=null;double best=-Double.MAX_VALUE;
-                for(Control c:controls)if(c.label().startsWith("PATH/")){
+                for(Control c:controls)if(c.label().startsWith("PATH/")&&c.barWidth()>=0){
                     int i;try{i=Integer.parseInt(c.label().substring(5));}catch(NumberFormatException e){continue;}
                     var v=memory.read("curiosity/heading/"+i);
                     double q=c.barWidth()+12/Math.sqrt(1+v.visits())+12*v.value();

@@ -57,6 +57,30 @@ final class Navigation {
         }
         previous=n==24?samples:null;previousMap=map;moved=false;
     }
+    /** Fast fallback when no map route or combat choice exists. Uses only
+     * a currently visible local corridor and verified battlefield controls. */
+    OnlinePolicy.Choice localRecovery(List<Control> controls,OnlinePolicy.State state,TowerTactics tower){
+        if(!inMatch(state.stage())||state.player()==null||state.enemy()!=null||tower!=null&&tower.dangerous())return null;
+        Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK"),hp=get(controls,"HUD/HP_PERCENT");
+        if(stick==null||hp!=null&&hp.barWidth()<=22)return null;
+        var axis=MapOrientation.infer(controls);
+        double[] inside=inward(get(controls,"MAP_SELF","MAP_SELF_HINT"));
+        Control best=null;double score=-Double.MAX_VALUE;
+        for(Control c:controls)if(c.label().startsWith("PATH/")&&c.barWidth()>=5){
+            float x=c.x()/1000f,y=c.y()/1000f;
+            if(Math.hypot(x,y)<.8||tower!=null&&!tower.safeDirection(x,y,false))continue;
+            int k=MapOrientation.heading(x,y);
+            if(Math.hypot(inside[0],inside[1])>.5&&x*inside[0]+y*inside[1]<.1)continue;
+            double q=c.barWidth()*2+(haveHeading&&detour==0?20*(x*lastHeadingX+y*lastHeadingY):0);
+            if(avoidUntil[k]>frame)q-=200; // soft blacklist: cannot deadlock if only one corridor remains
+            if(axis!=null)q+=28*(x*axis.x()+y*axis.y());
+            if(detour>0)q-=50*(x*blockedX+y*blockedY);
+            if(q>score){score=q;best=c;}
+        }
+        if(best==null)return null;
+        lastHeadingX=best.x()/1000f;lastHeadingY=best.y()/1000f;haveHeading=true;
+        return new OnlinePolicy.Choice(new Move("Explorar corredor transitable",stick,lastHeadingX,lastHeadingY,460),"nav/recover",state);
+    }
     static List<Control> terrain(int[] rgb,int w,int h,int px,int py){
         var out=new ArrayList<Control>();
         if(rgb.length!=w*h||w<80||h<60)return out;
@@ -119,8 +143,10 @@ final class Navigation {
         Move m=choice.move();
         if(!m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK"))return choice;
         boolean avoiding=detour>0,strategic=choice.arm().equals("siege/route");
-        double best=-Double.MAX_VALUE;Control selected=null;
+        double best=-Double.MAX_VALUE;Control selected=null;int corridors=0;
         for(Control c:controls)if(c.label().startsWith("PATH/")){
+            corridors++;
+            if(!emergency&&c.barWidth()<-18)continue;
             double x=c.x()/1000.,y=c.y()/1000.,heading=x*m.dx()+y*m.dy(),inside=x*inward[0]+y*inward[1];
             if(tower!=null&&!tower.safeDirection(x,y,false))continue;
             if(edge&&inside<.30)continue;
@@ -139,9 +165,9 @@ final class Navigation {
             if(score>best){best=score;selected=c;}
         }
         if(selected==null){
-            if(edge&&(tower==null||tower.safeDirection(inward[0],inward[1],false)))
+            if(edge&&corridors<8&&(tower==null||tower.safeDirection(inward[0],inward[1],false)))
                 return new OnlinePolicy.Choice(new Move("Salir del borde y buscar combate",m.control(),(float)inward[0],(float)inward[1],560),"nav/recover",state);
-            return choice;
+            return corridors>=8&&!emergency?null:choice;
         }
         lastHeadingX=selected.x()/1000f;lastHeadingY=selected.y()/1000f;haveHeading=true;
         boolean recovery=edge||avoiding||base;
