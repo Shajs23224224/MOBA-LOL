@@ -55,9 +55,9 @@ final class MiniMapVision {
         for(Component c:blue)if(core(c,w,h)){allies++;out.add(marker("MAP_ALLY_CORE",c,w,h));}
         else if(tower(c,h)){allies++;out.add(marker("MAP_ALLY_STRUCTURE",c,w,h));}
         for(Component c:red)if(core(c,w,h)){hostiles++;out.add(marker("MAP_ENEMY_CORE",c,w,h));}
-        else if(tower(c,h)||enemyPortrait(c,h)){
+        else if(tower(c,h)||enemyPortrait(c,h)||partialEnemyPortrait(c,w,h)){
             hostiles++;
-            out.add(marker(enemyPortrait(c,h)?"MAP_ENEMY_HERO":"MAP_ENEMY_STRUCTURE",c,w,h));
+            out.add(marker(enemyPortrait(c,h)?"MAP_ENEMY_HERO":partialEnemyPortrait(c,w,h)?"MAP_ENEMY_HERO_HINT":"MAP_ENEMY_STRUCTURE",c,w,h));
         }
         // Components of the large core icon must not become extra nearby turrets.
         ArrayList<Control> cores=new ArrayList<>();for(Control c:out)if(c.label().endsWith("_CORE"))cores.add(c);
@@ -75,7 +75,10 @@ final class MiniMapVision {
             Control me=marker("MAP_SELF",self,w,h);
             // Red/blue pixels inside the player's portrait belong to its artwork, not the opposing team.
             double radius=Math.max(self.width()*500.0/w,self.height()*500.0/h);
-            out.removeIf(c->!c.label().endsWith("_CORE")&&!c.label().endsWith("_STRUCTURE")&&Math.hypot(c.x()-me.x(),c.y()-me.y())<radius+12);
+            // Portrait artwork can itself satisfy the tower glyph geometry. Suppress
+            // overlapping fresh map proposals (including structures); an independently
+            // observed tower remains in the temporal inventory.
+            out.removeIf(c->!c.label().endsWith("_CORE")&&Math.hypot(c.x()-me.x(),c.y()-me.y())<radius+12);
             out.add(me);
         }else if(self!=null){for(Component c:rings)out.add(new Control("MAP_SELF_CANDIDATE",c.centerX()*1000/w,c.centerY()*1000/h,c.area));}
         // Tile costs are soft observations: black/dark rock is expensive, road/base/river are cheaper.
@@ -111,6 +114,13 @@ final class MiniMapVision {
     }
     // A green portrait outline, not a green buff dot or rectangular terrain/UI marker.
     private static boolean selfRing(Component c){return c.rim>=.70&&c.core<=.12&&c.sectors>=8;}
+    private static boolean partialEnemyPortrait(Component c,int w,int h){
+        // A clipped ring has a high annular fraction but is smaller than a full portrait.
+        return (c.centerY-c.height*.5<3||c.centerY+c.height*.5>h-3||
+            c.centerX-c.width*.5<3||c.centerX+c.width*.5>w-3)
+            &&c.rim>=.68&&c.core<=.14&&c.sectors>=6&&c.width>=h*.04&&c.height>=h*.04
+            &&c.width<=h*.14&&c.height<=h*.14&&Math.min(c.width,c.height)>=.65*Math.max(c.width,c.height);
+    }
     private static boolean enemyPortrait(Component c,int h){return portrait(c,h)&&c.rim>=.62&&c.core<=.18&&c.sectors>=7;}
     private static boolean tower(Component c,int h){
         return c.width>=h*.032&&c.width<=h*.095&&c.height>=h*.052&&c.height<=h*.105&&

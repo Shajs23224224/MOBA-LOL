@@ -19,7 +19,7 @@ final class DyrrothTactics {
     private OnlinePolicy.State previousState;
     private long recastUntil,defenseUntil,windupUntil,lastBasic=-10000,lastOffense=-10000;
     private int proof,phase,basicParity,rage=-1,hp=-1,updates,confirmed;
-    private int peakEnemy;private Control enemy,player;private long seen;
+    private int peakEnemy,movesWithoutAttack;private Control enemy,player;private long seen;
     private double vx,vy;private boolean active;
     private String previous="start",status="Perfil Dyrroth en espera";
     private final IdentityHashMap<OnlinePolicy.Choice,String> keys=new IdentityHashMap<>();
@@ -37,7 +37,7 @@ final class DyrrothTactics {
         return false;
     }
     private void reset(){
-        previousState=null;active=false;proof=phase=basicParity=peakEnemy=0;rage=hp=-1;pending=firstDash=null;recastUntil=defenseUntil=windupUntil=0;
+        previousState=null;active=false;proof=phase=basicParity=peakEnemy=movesWithoutAttack=0;rage=hp=-1;pending=firstDash=null;recastUntil=defenseUntil=windupUntil=0;
         Arrays.fill(castAt,-60000);Arrays.fill(dark,false);Arrays.fill(effectSeen,false);Arrays.fill(streak,0);Arrays.fill(buttons,null);Arrays.fill(sig,-1);
         enemy=player=null;seen=0;vx=vy=0;lastBasic=lastOffense=-10000;previous="start";keys.clear();
     }
@@ -198,6 +198,10 @@ final class DyrrothTactics {
                 cs.add(c);scores.add(priors.get(i));}
         }
         if(cs.isEmpty())return fallback!=null&&!TargetSafety.offensive(fallback)?fallback:null;
+        // Prevent an untrained predictive scorer from orbiting a melee opponent
+        // indefinitely. Preserve confirmed recast/timing and all safety gates.
+        if(predictor!=null&&phase!=2&&d<.105&&movesWithoutAttack>=3&&now-lastOffense>=1250)
+            for(var candidate:cs)if(candidate.arm().equals("attack"))return candidate;
         int best=0;double value=-Double.MAX_VALUE;
         double[] planning=brain==null?new double[cs.size()]:brain.tacticalBonuses(cs);
         int availability=(ready(1,now)?1:0)|(ready(2,now)&&phase==0?2:0)|(ready(2,now)&&phase==2?4:0)|(ready(3,now)?8:0)|(atk!=null&&generic.timing.ready("attack",now)?16:0);
@@ -220,6 +224,7 @@ final class DyrrothTactics {
         if(c.before().enemy()==null)return;
         if(predictor!=null)predictor.committed(c,now);
         int i=slot(c.arm());if(i==0&&!c.arm().equals("attack")&&!c.arm().startsWith("move"))return;
+        if(i>0||c.arm().equals("attack"))movesWithoutAttack=0;else movesWithoutAttack=Math.min(10,movesWithoutAttack+1);
         String k=keys.get(c);if(k==null)k=context(c.before(),now)+c.arm()+"/other";
         Trial t=new Trial(c,k,now,hp,i>0?sig[i]:-1,c.before().distance(),phase);
         if(c.before().enemy()!=null)pending=t;

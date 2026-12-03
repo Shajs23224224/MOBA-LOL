@@ -51,6 +51,7 @@ final class SiegePlanner {
         else if(now-axisSeen>15000)axis=null;
         int landmarks=0;for(Control c:controls)if(c.label().matches("MAP_(ALLY|ENEMY)_(CORE|STRUCTURE)"))landmarks++;
         for(Control c:controls)if(c.label().equals("MAP_ENEMY_STRUCTURE")){
+            if(self!=null&&d(self,c)<42)continue;
             int i=-1;double nearest=45;for(int k=0;k<towers.size();k++){double v=d(c,towers.get(k).marker);if(v<nearest){i=k;nearest=v;}}
             if(i>=0){Known k=towers.get(i);towers.set(i,new Known(c,now,Math.min(1000,k.observations+1)));}
             else if(towers.size()<24)towers.add(new Known(c,now,1));
@@ -108,11 +109,13 @@ final class SiegePlanner {
             if(q>top){top=q;best=c;}
         }
         // Intercept visible map hero only if nearby and not shielded by a structure.
-        for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO")&&d(self,c)<270){
+        for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO")&&d(self,c)<360){
             boolean shielded=false;for(Known k:towers)if(d(k.marker,c)<120)shielded=true;
-            if(!shielded&&(best==null||d(self,c)<d(self,best)*.55))return c;
+            if(!shielded&&(best==null||d(self,c)<d(self,best)*1.2))return c;
         }
         if(best!=null)return best;
+        // A cropped red portrait is only a navigation hint, never combat authorization.
+        for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO_HINT")&&d(self,c)<300)return c;
         if(core!=null)return core;
         // If the core glyph is occluded, move toward progressively deeper reconnaissance points.
         if(axis!=null){double p=Math.max(axis.length()*.48,Math.min(axis.length()*.90,axis.progress(self)+210));

@@ -83,6 +83,12 @@ final class BattleVision {
                 for(Bar a:bars)if(a.team!=2&&b.y()>a.y()&&b.y()-a.y()<Math.max(5,h*.035)&&Math.abs(b.x()-a.x())<Math.max(5,a.width()*.22)&&b.width()>=a.width()*.65&&b.width()<=a.width()*1.55){
                     resource=true;break;}
                 if(resource)continue;
+                // Red armor beneath the own health bar is not an enemy HUD.
+                // When a real foe overlaps our model require a bordered track,
+                // rather than accepting a weak dark background alone.
+                boolean body=player!=null&&b.y()-player.y()>h*.035&&b.y()-player.y()<h*.145
+                    &&Math.abs(b.x()-player.x())<w*.038;
+                if(body&&!compact&&both<Math.max(3,n*.75))continue;
             }
             out.add(new Control(compact?"ENEMY MINION":b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));
             if(b.team==2&&!compact){

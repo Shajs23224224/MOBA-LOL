@@ -155,24 +155,7 @@ final class HudVision {
     // edges reduce the score; small bright violet route markers increase it.
     private void terrain(int[] player,Bitmap source,List<MatchPolicy.Control> out){
         int px=player[0],py=Math.min(h-1,player[1]+h/8);
-        for(int k=0;k<16;k++){
-            double angle=k*Math.PI/8,dx=Math.cos(angle),dy=Math.sin(angle);
-            int sum=0,guide=0,count=0,blocked=0;
-            for(int d=h/20;d<h*.43;d+=2)for(int side=-6;side<=6;side+=2){
-                int x=(int)Math.round(px+dx*d-dy*side),y=(int)Math.round(py+dy*d+dx*side);
-                count++;
-                if(x<4||x>=w-4||y<h*.10||y>=h*.94){sum-=90;blocked++;continue;}
-                int v=rgb[y*w+x],r=(v>>16)&255,g=(v>>8)&255,b=v&255;
-                boolean voidOrWall=(b>r+26 && b>g+10)||luma(x,y)<54;
-                boolean palePath=r>85&&g>85&&Math.abs(r-g)<40&&b<g+16&&luma(x,y)>85;
-                int edge=Math.abs(luma(x+2,y)-luma(x-2,y))+Math.abs(luma(x,y+2)-luma(x,y-2));
-                sum+=voidOrWall?-100:(palePath?44:30)-Math.min(70,edge);
-                if(voidOrWall && d<h*.26)blocked++;
-                if(d>h*.09 && r>165 && b>175 && g+22<r && g+25<b)guide++;
-            }
-            int score=sum/Math.max(1,count)+Math.min(24,guide*3)-Math.min(45,blocked*110/Math.max(1,count));
-            out.add(new MatchPolicy.Control("PATH/"+k,(int)(dx*1000),(int)(dy*1000),score));
-        }
+        out.addAll(Navigation.terrain(rgb,w,h,px,py));
         // Sample the world away from the hero and HUD to measure camera motion.
         for(int row=0;row<4;row++)for(int col=0;col<6;col++){
             int x=w*(24+col*9)/100,y=h*(32+row*11)/100;

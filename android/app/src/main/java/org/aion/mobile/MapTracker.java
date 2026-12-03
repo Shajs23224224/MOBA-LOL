@@ -24,7 +24,7 @@ final class MapTracker {
     void stabilize(List<Control> controls,long now){
         if(!inMatch(stage(controls))){reset();return;}
         Control self=uniqueSelf(controls,now);
-        controls.removeIf(c->c.label().equals("MAP_SELF")||c.label().equals("MAP_SELF_CANDIDATE")||c.label().equals("MAP_SELF_HINT")||c.label().equals("MAP_ENEMY_HERO_HINT"));
+        controls.removeIf(c->c.label().equals("MAP_SELF")||c.label().equals("MAP_SELF_CANDIDATE")||c.label().equals("MAP_SELF_HINT"));
         if(self!=null){
             boolean jump=last!=null&&now-seen<2400&&d(self,last)>155;
             if(jump){

@@ -346,6 +346,7 @@ public class AgentService extends AccessibilityService {
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
         learner.towers.observe(controls,state,now);
+        navigation.observe(controls,state);
         learner.gate.observe(controls,state,now);
         learner.dodge.observe(controls,state,now);
         learner.siege.observe(controls,state,now);
@@ -395,7 +396,11 @@ public class AgentService extends AccessibilityService {
         if(learner.dyrroth.active()){
             if(learner.dyrroth.casting(now)){releaseStick();report(learner.dyrroth.status()+" · ejecutando definitiva");later(260);return;}
             choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat,learner.brain,learner.experts);
-            if(choice==null&&learner.dyrroth.waiting(now)&&!learner.tactics.retreat(now)){releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
+            if(choice==null&&learner.dyrroth.waiting(now)&&!learner.tactics.retreat(now)){
+                // A pending skill must not stop pursuit when the opponent leaves melee range.
+                if(state.enemy()!=null&&state.distance()>.15)choice=learner.tactics.engage(null,controls,state,now);
+                else {releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
+            }
         }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
@@ -414,12 +419,13 @@ public class AgentService extends AccessibilityService {
         choice=learner.towers.guard(choice,controls,state,now);
         var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||learner.towers.dangerous()||learner.dodge.urgent()||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
         if(upgrade!=null)choice=upgrade;
-        if(choice==null||!choice.arm().equals("tower/retreat"))choice=navigation.steer(choice,controls,state);
+        choice=navigation.steer(choice,controls,state,learner.towers);
         // Recheck final steering: an obstacle detour must not send us into tower range.
         choice=learner.towers.guard(choice,controls,state,now);
         if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now))){
             choice=state.enemy()==null?learner.siege.plan(controls,state,learner.towers,now):learner.tactics.engage(null,controls,state,now);
             if(choice==null&&state.enemy()==null)choice=explorer.plan(controls,state,now);
+            choice=navigation.steer(choice,controls,state,learner.towers);
             choice=learner.towers.guard(choice,controls,state,now);
             if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false))choice=null;
         }
@@ -430,7 +436,7 @@ public class AgentService extends AccessibilityService {
         if(choice==null&&state.enemy()==null&&!learner.tactics.retreat(now)){
             choice=learner.siege.plan(controls,state,learner.towers,now);
             if(choice==null)choice=explorer.plan(controls,state,now);
-            choice=navigation.steer(choice,controls,state);
+            choice=navigation.steer(choice,controls,state,learner.towers);
             choice=learner.towers.guard(choice,controls,state,now);
             if(choice!=null&&(TargetSafety.offensive(choice)||!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false)))choice=null;
         }
@@ -632,7 +638,7 @@ public class AgentService extends AccessibilityService {
         if(stick){
             if(held==null){originX=x;originY=y;endX=x;endY=y;if(!compatibleGestures)motor.reset();}
             boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack");
-            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):choice.before().enemy()!=null?motor.pursuit(m.dx(),m.dy(),m.duration()):motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo"));
+            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):choice.before().enemy()!=null?motor.pursuit(m.dx(),m.dy(),m.duration()):motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo")||choice.arm().equals("nav/recover"));
             actual=new OnlinePolicy.Choice(new MatchPolicy.Move(m.name(),m.control(),command.x(),command.y(),command.durationMs()),choice.arm(),choice.before());
             path.moveTo(endX,endY);
             endX=Math.max(1,Math.min(sw-2,originX+command.x()*radius));endY=Math.max(1,Math.min(sh-2,originY+command.y()*radius));

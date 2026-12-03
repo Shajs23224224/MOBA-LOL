@@ -62,7 +62,11 @@ final class ActionGate {
         }
         if(!skill){
             if(!TargetSafety.offensive(c))return true;
-            if(s.targetId()<0&&s.enemy()!=null&&!a.startsWith("tower/")&&!a.startsWith("siege/"))return false;
+            if(s.targetId()<0&&s.enemy()!=null&&!a.startsWith("tower/")&&!a.startsWith("siege/")){
+                // Basic attacks use the game's target selection; ambiguous identity
+                // is not a reason for paralysis if a fresh hostile bar is in range.
+                if(!a.equals("attack")||s.distance()>.105||!TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth()))return false;
+            }
             return TargetSafety.mayAttack(controls,s);
         }
         if(dash&&dyrroth&&mobility&&n==2){

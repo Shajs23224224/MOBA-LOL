@@ -1,72 +1,132 @@
 package org.aion.mobile;
-import java.util.List;
+import java.util.*;
 import static org.aion.mobile.MatchPolicy.*;
 
+/** Closed-loop navigation: confirmed displacement, short corridor scores and
+ * a temporary per-heading blacklist. Contact with the map edge is not an objective. */
 final class Navigation {
     private int[] previous;
-    private int stuck, detour, side=1;
-    private float lastX,lastY,blockedX,blockedY;
-    private boolean moved;
-    private float lastHeadingX,lastHeadingY;
-    private int detourFailures;
-    private boolean haveHeading;
+    private int stuck,detour,side=1,detourFailures,frame;
+    private float lastX,lastY,blockedX,blockedY,lastHeadingX,lastHeadingY;
+    private boolean moved,haveHeading;
     private Control previousMap;
+    private final int[] avoidUntil=new int[16];
     private final OnlinePolicy.Memory memory;
     SpatialWorld world;
     Navigation(){this(null);}
     Navigation(OnlinePolicy.Memory memory){this.memory=memory;}
     void completed(Move m){
-        moved=(m.dx()!=0 || m.dy()!=0) && (m.control().label().equals("JOYSTICK") || m.control().label().equals("MOVIMIENTO") || m.control().label().equals("MOVEMENT JOYSTICK"));
+        moved=(m.dx()!=0||m.dy()!=0)&&m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
         if(moved){lastX=m.dx();lastY=m.dy();}
     }
-    OnlinePolicy.Choice steer(OnlinePolicy.Choice choice,List<Control> controls,OnlinePolicy.State state){
-        if(!inMatch(state.stage())){previous=null;previousMap=null;moved=false;stuck=detour=0;haveHeading=false;return choice;}
+    void observe(List<Control> controls,OnlinePolicy.State state){
+        if(!inMatch(state.stage())){previous=null;previousMap=null;moved=false;stuck=detour=frame=0;haveHeading=false;Arrays.fill(avoidUntil,0);return;}
         int[] samples=new int[24];int n=0;
-        for(Control c:controls)if(c.label().equals("SCENE") && n<24)samples[n++]=c.barWidth();
+        for(Control c:controls)if(c.label().equals("SCENE")&&n<24)samples[n++]=c.barWidth();
         Control map=get(controls,"MAP_SELF");
-        if(map!=null&&previousMap!=null&&moved){
-            double mx=map.x()-previousMap.x(),my=map.y()-previousMap.y(),travel=Math.hypot(mx,my);
-            if(memory!=null&&travel<130){
-                String key=MapOrientation.terrainKey(previousMap,MapOrientation.heading(lastX,lastY));var old=memory.read(key);
-                float reward=(float)Math.max(-1,Math.min(1,(mx*lastX+my*lastY)/22.0));
-                if(travel<7)reward=-.8f;
-                memory.update(key,new OnlinePolicy.Estimate(old.visits()+1,old.value()+.22f*(reward-old.value())));
+        if(moved){
+            frame++;
+            boolean measured=false,blocked=false;
+            if(map!=null&&previousMap!=null){
+                double mx=map.x()-previousMap.x(),my=map.y()-previousMap.y(),travel=Math.hypot(mx,my);
+                if(travel<130){
+                    measured=true;blocked=travel<7;
+                    if(memory!=null){
+                        String key=MapOrientation.terrainKey(previousMap,MapOrientation.heading(lastX,lastY));var old=memory.read(key);
+                        float reward=blocked?-.8f:(float)Math.max(-1,Math.min(1,(mx*lastX+my*lastY)/22.0));
+                        memory.update(key,new OnlinePolicy.Estimate(Math.min(1000000,old.visits()+1),old.value()+.22f*(reward-old.value())));
+                    }
+                }else {Arrays.fill(avoidUntil,0);detour=stuck=0;}
+            }else if(n==24&&previous!=null){
+                int still=0;for(int i=0;i<n;i++)if(Math.abs(samples[i]-previous[i])<7)still++;
+                measured=true;blocked=still>=19;
             }
-            stuck=Math.hypot(map.x()-previousMap.x(),map.y()-previousMap.y())<7?stuck+1:0;
-            if(stuck>=3&&detour==0){detour=5;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;detourFailures++;}
-        }else if(n==24 && moved && previous!=null){
-            int still=0;
-            for(int i=0;i<n;i++)if(Math.abs(samples[i]-previous[i])<7)still++;
-            stuck=still>=19?stuck+1:0;
-            if(stuck>=2 && detour==0){detour=5;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;detourFailures++;}
+            if(measured){
+                if(blocked){
+                    stuck++;
+                    int k=MapOrientation.heading(lastX,lastY);
+                    if(stuck>=2||detour>0){
+                        avoidUntil[k]=frame+8;avoidUntil[(k+15)%16]=Math.max(avoidUntil[(k+15)%16],frame+3);avoidUntil[(k+1)%16]=Math.max(avoidUntil[(k+1)%16],frame+3);
+                        blockedX=lastX;blockedY=lastY;detour=4;side=-side;detourFailures++;stuck=0;
+                    }
+                }else {stuck=0;if(detour>0)detour--;}
+            }
         }
         previous=n==24?samples:null;previousMap=map;moved=false;
+    }
+    static List<Control> terrain(int[] rgb,int w,int h,int px,int py){
+        var out=new ArrayList<Control>();
+        if(rgb.length!=w*h||w<80||h<60)return out;
+        for(int k=0;k<16;k++){
+            double a=k*Math.PI/8,dx=Math.cos(a),dy=Math.sin(a);
+            double sum=0,weight=0,nearBad=0,nearCount=0;
+            for(int d=Math.max(5,h/15);d<h*.37;d+=2)for(int side=-4;side<=4;side+=2){
+                int x=(int)Math.round(px+dx*d-dy*side),y=(int)Math.round(py+dy*d+dx*side);
+                boolean near=d<h*.20;double wt=near?2.4:1;weight+=wt;if(near)nearCount++;
+                if(x<3||x>=w-3||y<h*.10||y>=h*.94){sum-=100*wt;if(near)nearBad++;continue;}
+                int v=rgb[y*w+x],r=v>>16&255,g=v>>8&255,b=v&255;
+                int light=(r*3+g*6+b)/10;
+                boolean voidOrWall=b>r+26&&b>g+10||light<38;
+                boolean path=g-r>=12&&g-b>=21&&light>=43;
+                boolean grey=Math.abs(r-g)<35&&Math.abs(g-b)<27&&b>g-30;
+                int edge=Math.abs(luminance(rgb[y*w+x+2])-luminance(rgb[y*w+x-2]))+Math.abs(luminance(rgb[(y+2)*w+x])-luminance(rgb[(y-2)*w+x]));
+                // Muted rock is a soft penalty (stone roads exist); blue void and
+                // black barriers are strong penalties. Local corridor dominates distant HUD.
+                double vscore=voidOrWall?-105:path?52:grey?5:17;
+                vscore-=Math.min(42,edge*.55);
+                sum+=vscore*wt;if(near&&voidOrWall)nearBad++;
+            }
+            out.add(new Control("PATH/"+k,(int)(dx*1000),(int)(dy*1000),(int)Math.round(sum/Math.max(1,weight)-60*nearBad/Math.max(1,nearCount))));
+        }
+        return out;
+    }
+    private static int luminance(int p){return ((p>>16&255)*3+(p>>8&255)*6+(p&255))/10;}
+    static double[] inward(Control map){
+        if(map==null)return new double[]{0,0};
+        double x=map.x()<155?1:map.x()>845?-1:0,y=map.y()<135?1:map.y()>865?-1:0;
+        double n=Math.hypot(x,y);return n==0?new double[]{0,0}:new double[]{x/n,y/n};
+    }
+    OnlinePolicy.Choice steer(OnlinePolicy.Choice c,List<Control> controls,OnlinePolicy.State s){return steer(c,controls,s,null);}
+    OnlinePolicy.Choice steer(OnlinePolicy.Choice choice,List<Control> controls,OnlinePolicy.State state,TowerTactics tower){
+        observe(controls,state);
+        if(!inMatch(state.stage()))return choice;
+        Control map=get(controls,"MAP_SELF","MAP_SELF_HINT");
+        double[] inward=inward(map);boolean emergency=choice!=null&&(choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack"));
+        boolean edge=!emergency&&state.enemy()==null&&Math.hypot(inward[0],inward[1])>.5;
+        if(choice==null&&edge){
+            Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
+            if(stick!=null)choice=new OnlinePolicy.Choice(new Move("Salir del borde y buscar combate",stick,(float)inward[0],(float)inward[1],560),"nav/recover",state);
+            else return null;
+        }
         if(choice==null)return null;
         Move m=choice.move();
-        boolean joystick=m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
-        if(!joystick)return choice;
+        if(!m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK"))return choice;
+        boolean avoiding=detour>0,strategic=choice.arm().equals("siege/route");
         double best=-Double.MAX_VALUE;Control selected=null;
-        boolean avoiding=detour>0;boolean strategic=choice.arm().equals("siege/route");
         for(Control c:controls)if(c.label().startsWith("PATH/")){
-            double x=c.x()/1000.,y=c.y()/1000.;
-            double heading=x*m.dx()+y*m.dy();
-            if(!avoiding&&heading<-.15&&(strategic||c.barWidth()<10))continue;
-            double score=Math.max(-90,Math.min(50,c.barWidth()))*1.6+heading*(strategic?165:state.enemy()!=null?100:65);
-            if(c.barWidth()<-25)score-=100;
-            if(memory!=null&&map!=null){var e=memory.read(MapOrientation.terrainKey(map,MapOrientation.heading((float)x,(float)y)));if(e.visits()>0)score+=50*e.value()*Math.min(1,e.visits()/3.0);}
-            if(world!=null&&map!=null&&!choice.arm().startsWith("dodge/")&&!choice.arm().equals("tower/retreat"))score-=12*world.edgePenalty(map,MapOrientation.heading((float)x,(float)y));
-            if(map!=null&&state.enemy()==null){
-                if(map.x()<150)score+=70*x;else if(map.x()>850)score-=70*x;
-                if(map.y()<150)score+=70*y;else if(map.y()>850)score-=70*y;
-            }
-            if(haveHeading && !avoiding)score+=(strategic?12:24)*(x*lastHeadingX+y*lastHeadingY);
-            if(avoiding)score+=65*side*(blockedX*y-blockedY*x)-(detourFailures%3==0?100:65)*(blockedX*x+blockedY*y);
+            double x=c.x()/1000.,y=c.y()/1000.,heading=x*m.dx()+y*m.dy(),inside=x*inward[0]+y*inward[1];
+            if(tower!=null&&!tower.safeDirection(x,y,false))continue;
+            if(edge&&inside<.30)continue; // explicitly leave the edge, not simply score it lower
+            if(!edge&&!avoiding&&!emergency&&heading<-.15&&(strategic||c.barWidth()<10))continue;
+            double score=Math.max(-105,Math.min(65,c.barWidth()))*2.5+heading*(strategic?95:state.enemy()!=null?105:75);
+            int k=MapOrientation.heading((float)x,(float)y);
+            if(avoidUntil[k]>frame)score-=260;
+            if(c.barWidth()<-25)score-=145;
+            if(memory!=null&&map!=null){var e=memory.read(MapOrientation.terrainKey(map,k));if(e.visits()>0)score+=55*e.value()*Math.min(1,e.visits()/3.0);}
+            if(world!=null&&map!=null&&!emergency)score-=12*world.edgePenalty(map,k);
+            if(edge)score+=160*inside;
+            if(haveHeading&&!avoiding&&!edge)score+=(strategic?10:18)*(x*lastHeadingX+y*lastHeadingY);
+            if(avoiding)score+=35*side*(blockedX*y-blockedY*x)-100*(blockedX*x+blockedY*y);
             if(score>best){best=score;selected=c;}
         }
-        if(selected==null)return choice;
-        if(avoiding)detour--;
+        if(selected==null){
+            if(edge&&(tower==null||tower.safeDirection(inward[0],inward[1],false)))
+                return new OnlinePolicy.Choice(new Move("Salir del borde y buscar combate",m.control(),(float)inward[0],(float)inward[1],560),"nav/recover",state);
+            return choice;
+        }
         lastHeadingX=selected.x()/1000f;lastHeadingY=selected.y()/1000f;haveHeading=true;
-        Move step=new Move(avoiding?"Rodear obstáculo":m.name(),m.control(),selected.x()/1000f,selected.y()/1000f,m.duration());
-        return new OnlinePolicy.Choice(step,choice.arm(),state);
+        boolean recovery=edge||avoiding;
+        Move step=new Move(edge?"Salir del borde y buscar combate":avoiding?"Rodear obstáculo":m.name(),m.control(),lastHeadingX,lastHeadingY,recovery?Math.max(520,m.duration()):m.duration());
+        return new OnlinePolicy.Choice(step,edge&&!emergency?"nav/recover":choice.arm(),state);
     }
 }

@@ -30,6 +30,9 @@ final class TowerTactics {
         Control self=get(controls,"MAP_SELF","MAP_SELF_HINT");
         remembered.removeIf(v->now-v.time>6500);
         for(Control c:controls)if(TargetSafety.mapStructure(c)){
+            // A newly appearing glyph inside the self portrait is not independent
+            // tower evidence. Previously verified map towers are retained.
+            if(c.label().equals("MAP_ENEMY_STRUCTURE")&&self!=null&&self.label().equals("MAP_SELF")&&distance(c,self)<42)continue;
             remembered.removeIf(v->distance(v.c,c)<38);remembered.add(new Seen(c,now));
         }
         // Only preserve an occluded marker near our position, where the self portrait can hide it.
@@ -92,7 +95,7 @@ final class TowerTactics {
         if(danger==null||!inMatch(s.stage()))return choice;
         double d=ratio(danger);boolean protectedLane=safeCover();
         if((d<.92&&!protectedLane)||underFire||d<1.15&&hp>=0&&hp<30){
-            if(choice!=null&&(choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge"))&&safeDirection(choice.move().dx(),choice.move().dy(),dash(choice)))return choice;
+            if(choice!=null&&(choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge")||choice.arm().equals("tower/retreat"))&&safeDirection(choice.move().dx(),choice.move().dy(),dash(choice)))return choice;
             double x=-danger.dx,y=-danger.dy;
             // Coincident map points: use the nearest allied structure as a fallback exit.
             if(Math.hypot(x,y)<.01){Control self=get(controls,"MAP_SELF","MAP_SELF_HINT"),ally=null;
