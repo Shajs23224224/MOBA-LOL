@@ -379,6 +379,7 @@ public class AgentService extends AccessibilityService {
         learner.gate.observe(controls,state,now);
         learner.dodge.observe(controls,state,now);
         learner.siege.observe(controls,state,now);
+        teamStatus+=" · "+learner.siege.encounterStatus(now);
         upgrades.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().matches("ENEMY|ENEMY HERO")&&TargetSafety.visibleHostile(c,controls,width))enemies++;
@@ -470,13 +471,22 @@ public class AgentService extends AccessibilityService {
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
         if(state.enemy()==null&&!learner.tactics.retreat(now)){
             var farm=learner.tactics.timing.ready("attack",now)?learner.siege.farm(controls,state,learner.towers,now):null;
-            if(SiegePlanner.supersedes(choice)){
+            // Do not let routine farming permanently suppress reconnaissance.
+            // Retreat, dangerous towers, and confirmed defensive/offensive structures retain priority.
+            boolean searchDue=learner.siege.urgentSearch(now)&&!learner.towers.dangerous()
+                &&!learner.tactics.threatened(now)&&state.structure()==null
+                &&(choice==null||!choice.arm().equals("fixed"));
+            if(SiegePlanner.supersedes(choice)||searchDue){
                 var route=learner.siege.plan(controls,state,learner.towers,now);
                 // A recent opponent on the map has priority over repeatedly farming,
                 // and a sighting refreshes before any ordinary lane objective.
                 if(route!=null&&learner.siege.searchingRival())choice=route;
-                else if(farm!=null)choice=farm;
+                else if(farm!=null&&!searchDue)choice=farm;
                 else if(route!=null)choice=route;
+                else if(searchDue){
+                    var scout=explorer.plan(controls,state,now);
+                    if(scout!=null)choice=scout;
+                }
             }else if(farm!=null&&choice==null)choice=farm;
         }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state)){
@@ -819,7 +829,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,tapStart,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · joystick "+(stick||carry?(compatibleGestures?"compatible":"sostenido"):"liberado")+" · "+(stick?actual.move().duration()+" ms · ":"")+"imagen "+(now-lastCapture)+" ms · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
+        report(m.name()+" · joystick "+(stick||carry?(compatibleGestures?"compatible":"sostenido"):"liberado")+" · "+(stick?actual.move().duration()+" ms · ":"")+"imagen "+(now-lastCapture)+" ms · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.siege.encounterStatus(now)+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;final OnlinePolicy.Choice executed=actual;
         final long operation=watch("gesto",executed.move().duration()+1200L);
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){

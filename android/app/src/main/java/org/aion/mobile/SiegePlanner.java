@@ -7,6 +7,7 @@ import static org.aion.mobile.MatchPolicy.*;
  * while confirmed observations and executed movement supervise learning. */
 final class SiegePlanner {
     private final OnlinePolicy.Memory memory;
+    private final EncounterSearch encounters;
     SpatialWorld world;
     private record Known(Control marker,long seen,int observations){}
     private Float feedback;
@@ -24,7 +25,9 @@ final class SiegePlanner {
     private boolean previousCover,planConfirmed;
     private int hp=-1;
     private String status="Buscando objetivo";
-    SiegePlanner(OnlinePolicy.Memory memory){this.memory=memory;}
+    SiegePlanner(OnlinePolicy.Memory memory){this.memory=memory;encounters=new EncounterSearch(memory);}
+    boolean urgentSearch(long now){return encounters.urgent(now);}
+    String encounterStatus(long now){return encounters.status(now);}
     String status(){return status;}
     int knownTowers(){return towers.size();}
     private static double d(Control a,Control b){return Math.hypot(a.x()-b.x(),a.y()-b.y());}
@@ -39,6 +42,7 @@ final class SiegePlanner {
     private void reset(){towers.clear();failedContacts.clear();contactAnchor=null;contactSweepAt=0;contactSweep=0;Arrays.fill(blockedUntil,0);core=alliedCore=objective=waypoint=goal=confirmedSelf=null;axis=null;trial=null;coreSeen=planAt=started=waitSince=lastPosition=axisSeen=0;stalled=steps=recovery=0;objectiveLane=1;previousCover=planConfirmed=false;hp=-1;status="Buscando objetivo";}
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
         feedback=null;
+        encounters.observe(controls,s,now);
         if(!inMatch(s.stage())){reset();return;}
         if(started==0)started=now;
         Control e=get(controls,"MAP_ENEMY_CORE"),a=get(controls,"MAP_ALLY_CORE"),self=get(controls,"MAP_SELF"),health=get(controls,"HUD/HP_PERCENT");
@@ -201,8 +205,15 @@ final class SiegePlanner {
         }
         boolean cover=tower.safeCover();
         Control rival=tower.dangerous()?null:huntRival(controls,self,now);
-        if(rival!=null||objective!=null&&objective.label().startsWith("MAP_ENEMY_HERO")||objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
-            Control next=rival!=null?rival:chooseObjective(controls,self,now);
+        Control reconnaissance=null;
+        if(rival==null&&!tower.dangerous()&&encounters.urgent(now)){
+            var hazards=new ArrayList<Control>();
+            for(Known known:towers)if(now-known.seen<=10000)hazards.add(known.marker);
+            if(core!=null)hazards.add(core);
+            reconnaissance=encounters.choose(controls,self,axis,hazards,now);
+        }
+        if(rival!=null||reconnaissance!=null||objective!=null&&(objective.label().startsWith("MAP_ENEMY_HERO")||objective.label().equals("MAP_RECON"))||objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
+            Control next=rival!=null?rival:reconnaissance!=null?reconnaissance:chooseObjective(controls,self,now);
             if(next==null)return null;
             if(objective==null||d(next,objective)>55||!next.label().equals(objective.label())){waypoint=null;goal=null;waitSince=0;}
             objective=next;objectiveLane=lane(next);planAt=now;
@@ -235,7 +246,7 @@ final class SiegePlanner {
                     status="Avanzar por carril central hacia torre";
                 }else{target=bounded("MAP_STAGE",objective.x()+stage*dx/n,objective.y()+stage*dy/n);status="Avanzar por carril hacia torre";}
             }
-        }else {waitSince=0;status=objective.label().equals("MAP_ENEMY_CORE")?"Asedio del núcleo rojo":objective.label().startsWith("MAP_ENEMY_HERO")?"Cazar rival del minimapa":objective.label().equals("MAP_FRONTIER")?"Reconocer avance hacia núcleo":"Asedio con cobertura";
+        }else {waitSince=0;status=objective.label().equals("MAP_ENEMY_CORE")?"Asedio del núcleo rojo":objective.label().startsWith("MAP_ENEMY_HERO")?"Cazar rival del minimapa":objective.label().equals("MAP_FRONTIER")?"Reconocer avance hacia núcleo":objective.label().equals("MAP_RECON")?"Buscar rivales · sector de encuentro":"Asedio con cobertura";
             // Arriving at a minimap portrait does not establish visual contact. Search nearby
             // lanes rather than returning a zero vector or standing at the stale marker.
             if(objective.label().startsWith("MAP_ENEMY_HERO")&&distance<65){
@@ -262,7 +273,7 @@ final class SiegePlanner {
         if(Math.hypot(x,y)<12)return null;
         return walk(stick,s,x,y,480);
     }
-    boolean searchingRival(){return objective!=null&&objective.label().startsWith("MAP_ENEMY_HERO");}
+    boolean searchingRival(){return objective!=null&&(objective.label().startsWith("MAP_ENEMY_HERO")||objective.label().equals("MAP_RECON"));}
     OnlinePolicy.Choice farm(List<Control> controls,OnlinePolicy.State s,TowerTactics tower,long now){
         if(s.enemy()!=null||s.player()==null||tower.dangerous())return null;
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
@@ -282,6 +293,7 @@ final class SiegePlanner {
         return null;
     }
     void completed(OnlinePolicy.Choice c,long now){
+        encounters.completed(c);
         if(!c.arm().equals("siege/route"))return;
         steps++;if(!planConfirmed||confirmedSelf==null||now-lastPosition>1100){trial=null;recovery++;return;}
         if(objective!=null&&waypoint!=null)trial=new Trial(confirmedSelf,objective,waypoint,objectiveLane,hp,now,c.move().dx(),c.move().dy());
