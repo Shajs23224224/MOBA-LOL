@@ -15,6 +15,7 @@ public class SessionActivity extends Activity {
     private TextView target, status, perception;
     private volatile boolean importing;
     private Button start;
+    private Spinner modes; private Switch repeat;
     private static final int EXPORT=91, IMPORT=92;
     private String exportPackage;
     private String pkg() { return getPreferences(MODE_PRIVATE).getString("client", ""); }
@@ -23,6 +24,7 @@ public class SessionActivity extends Activity {
             target.setText("Cliente local: " + (pkg().isEmpty() ? "sin elegir" : pkg()));
             status.setText(AgentService.status);
             perception.setText(AgentService.visionStatus+"\n"+AgentService.teamStatus+"\nTexto reconocido (última lectura):\n"+AgentService.screenText);
+            modes.setEnabled(!AgentService.running()); repeat.setEnabled(!AgentService.running());
             start.setText(AgentService.running() ? "DETENER" : "ACTIVAR INTELIGENCIA ARTIFICIAL");
             handler.postDelayed(this, 500);
         }
@@ -45,6 +47,22 @@ public class SessionActivity extends Activity {
         box.addView(settings);
         settings.setText("Abrir accesibilidad de Android");
         settings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        TextView modeLabel=new TextView(this);modeLabel.setText("Modo de juego automático");box.addView(modeLabel);
+        modes=new Spinner(this);
+        LobbyPolicy.Mode[] available=LobbyPolicy.Mode.values();String[] titles=new String[available.length];
+        for(int i=0;i<available.length;i++)titles[i]=available[i].title;
+        var adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,titles);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);modes.setAdapter(adapter);box.addView(modes);
+        modes.setSelection(LobbyPolicy.Mode.read(getPreferences(MODE_PRIVATE).getString("mode","CLASSIC")).ordinal());
+        modes.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View view,int pos,long id){
+                getPreferences(MODE_PRIVATE).edit().putString("mode",available[pos].name()).apply();
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
+        });
+        TextView hero=new TextView(this);hero.setText("Héroe preferido: Dyrroth · si no está disponible, AION esperará.");box.addView(hero);
+        repeat=new Switch(this);repeat.setText("Buscar otra partida al terminar");repeat.setChecked(getPreferences(MODE_PRIVATE).getBoolean("repeat",true));box.addView(repeat);
+        repeat.setOnCheckedChangeListener((v,checked)->getPreferences(MODE_PRIVATE).edit().putBoolean("repeat",checked).apply());
         start = new Button(this);
         box.addView(start);
         start.setOnClickListener(v -> {
@@ -55,11 +73,11 @@ public class SessionActivity extends Activity {
             Intent game = getPackageManager().getLaunchIntentForPackage(pkg());
             if (game == null) { AgentService.status = "El cliente ya no está disponible."; return; }
             new AlertDialog.Builder(this).setTitle("Sesión autorizada")
-                .setMessage("Activa AION solo en un cliente propio o en un entorno donde el operador permita explícitamente el control y aprendizaje automatizados. No lo uses en partidas públicas sin ese permiso.")
+                .setMessage("Modo seleccionado: "+available[modes.getSelectedItemPosition()].title+" · Héroe: Dyrroth.\n\nActiva AION solo en un cliente propio o en un entorno donde el operador permita explícitamente el control y aprendizaje automatizados. No lo uses en partidas públicas sin ese permiso.")
                 .setNegativeButton("Cancelar",null)
                 .setPositiveButton("Tengo autorización",(d,w)->{
                     if(AgentService.instance==null)return;
-                    AgentService.instance.begin(pkg());
+                    AgentService.instance.begin(pkg(),available[modes.getSelectedItemPosition()],repeat.isChecked());
                     try { startActivity(game); }
                     catch (RuntimeException err) { AgentService.instance.stop("Android no pudo abrir el cliente."); }
                 }).show();

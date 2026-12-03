@@ -18,6 +18,7 @@ public class AgentService extends AccessibilityService {
     static volatile String status="Servicio en espera.";
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final MatchPolicy policy=new MatchPolicy();
+    private LobbyPolicy lobby=new LobbyPolicy(LobbyPolicy.Mode.MANUAL,false);
     private OnlinePolicy learner;
     private MatchStrategy strategy;
     private Navigation navigation;
@@ -32,7 +33,7 @@ public class AgentService extends AccessibilityService {
     private int lifetime;
     private final Runnable tick=this::observe;
     private String target="";
-    private int generation;
+    private int generation,frameWidth,frameHeight;
     private TextRecognizer ocr;
     private long lastRead,missionUntil,lastCapture;
     private boolean reading, scanning;
@@ -205,8 +206,9 @@ public class AgentService extends AccessibilityService {
     }
     static boolean running(){ return instance!=null && !instance.target.isEmpty(); }
     @Override protected void onServiceConnected(){ instance=this; status="Accesibilidad lista."; }
-    void begin(String pkg){
+    void begin(String pkg,LobbyPolicy.Mode mode,boolean repeat){
         stop("Abriendo cliente autorizado…");
+        lobby=new LobbyPolicy(mode,repeat);
         android.content.SharedPreferences prefs=getSharedPreferences("online_v1_"+pkg,MODE_PRIVATE);
         lifetime=prefs.getInt("total",0);
         OnlinePolicy.Memory memory=new OnlinePolicy.Memory(){
@@ -233,7 +235,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -265,7 +267,11 @@ public class AgentService extends AccessibilityService {
         if(n.isVisibleToUser() && n.isEnabled()){
             Rect r=new Rect();n.getBoundsInScreen(r);
             if(!r.isEmpty()) for(CharSequence s:new CharSequence[]{n.getText(),n.getContentDescription()})
-                if(s!=null && s.length()<70)out.add(new MatchPolicy.Control(MatchPolicy.normalize(s.toString()),r.centerX(),r.centerY()));
+                if(s!=null && s.length()<70){
+                    String label=MatchPolicy.normalize(s.toString());
+                    out.add(new MatchPolicy.Control(label,r.centerX(),r.centerY()));
+                    if(n.isSelected()||n.isCheckable()&&n.isChecked())out.add(new MatchPolicy.Control("SELECTED/"+label,r.centerX(),r.centerY()));
+                }
         }
         for(int i=0;i<n.getChildCount() && budget[0]>0;i++){
             AccessibilityNodeInfo child=n.getChild(i);
@@ -287,7 +293,7 @@ public class AgentService extends AccessibilityService {
     private void decide(List<MatchPolicy.Control> controls){
         if(!focused()){stop("El cliente perdió el foco.");return;}
         long now=SystemClock.uptimeMillis();
-        int width=getResources().getDisplayMetrics().widthPixels;
+        int width=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels;
         if(towerLabel!=null && now-towerSeen<1350){
             for(int i=0;i<controls.size();i++){
                 MatchPolicy.Control c=controls.get(i);
@@ -298,6 +304,8 @@ public class AgentService extends AccessibilityService {
                 }
             }
         }
+        boolean gameplay=lobby.gameplay(controls);
+        if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
         TargetSafety.sanitize(controls,width);
         mapTracker.stabilize(controls,now);
         int redTowers=0,redBars=0;
@@ -323,6 +331,13 @@ public class AgentService extends AccessibilityService {
         learner.discovery.observe(controls,state,now);
         learner.result(controls,state,now);
         learner.observe(state,now);
+        if(!gameplay){
+            releaseStick();
+            int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
+            MatchPolicy.Move menu=lobby.plan(controls,now,width,height);
+            if(menu!=null){actLobby(menu);return;}
+            report(lobby.status());later(300);return;
+        }
         if(now<recallWatchUntil&&state.enemy()==null&&learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
             report("Retorno en curso · observando pantalla");later(300);return;
         }
@@ -364,11 +379,12 @@ public class AgentService extends AccessibilityService {
                     if(raw==null){releaseStick();later(500);return;}
                     try{copy=raw.copy(Bitmap.Config.ARGB_8888,false);}finally{raw.recycle();}
                 }
+                frameWidth=copy.getWidth();frameHeight=copy.getHeight();
                 HudVision.add(copy,controls);
-                int stage=MatchPolicy.stage(controls);
-                if(MatchPolicy.inMatch(stage))readMission(copy);
-                if(MatchPolicy.inMatch(stage) || (stage>0 && !learner.hasRecentCombat())){
-                    if(MatchPolicy.inMatch(stage))processVision(copy,controls,session);else{copy.recycle();decide(controls);}return;
+                // Always OCR the lobby, even when accessibility has a partial button label.
+                // HUD false positives on hero portraits must not skip menu OCR.
+                if(lobby.inPlay()&&lobby.gameplay(controls)){
+                    readMission(copy);processVision(copy,controls,session);return;
                 }
                 if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
                 ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
@@ -385,6 +401,19 @@ public class AgentService extends AccessibilityService {
                 });
             }
         });
+    }
+    private void actLobby(MatchPolicy.Move move){
+        if(!focused()){stop("Cliente fuera de foco.");return;}
+        final int session=generation;
+        Path path=new Path();path.moveTo(move.control().x(),move.control().y());
+        GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
+        report(lobby.status());
+        try{
+            if(!dispatchGesture(gesture,new GestureResultCallback(){
+                @Override public void onCompleted(GestureDescription g){if(session==generation){gestureFailures=0;lobby.completed(move,SystemClock.uptimeMillis());later(350);}}
+                @Override public void onCancelled(GestureDescription g){failedGesture(session);}
+            },ui))failedGesture(session);
+        }catch(RuntimeException err){failedGesture(session);}
     }
     private GestureDescription.StrokeDescription held;
     private float originX,originY,endX,endY;
