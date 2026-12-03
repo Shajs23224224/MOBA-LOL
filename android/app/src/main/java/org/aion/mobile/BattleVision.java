@@ -19,6 +19,19 @@ final class BattleVision {
     private static boolean hud(int x,int y,int w,int h){
         return (x<w*.20&&y<h*.36)||(x>w*.76&&y<h*.075)||(x<w*.30&&y>h*.57)||(x>w*.67&&y>h*.43)||y>h*.84;
     }
+    // Short, partially depleted minion health tracks can lack a black outline
+    // over the filled segment. Validate the empty track independently instead.
+    private static boolean compactTrack(Bar b,int[] rgb,int w,int h){
+        if(b.team!=2||b.width()<5||b.width()>w*.027||b.bottom-b.top>3)return false;
+        int y=b.y(),end=b.right,limit=Math.min(w-3,b.left+(int)(w*.095));
+        while(end<limit&&dark(rgb[y*w+end+1]))end++;
+        int tail=end-b.right,total=end-b.left+1;
+        if(tail<Math.max(3,w/220)||total<w*.013||total>w*.034||end==limit)return false;
+        int bounded=0;
+        for(int x=b.right+1;x<=end;x++)
+            if(dark(rgb[Math.max(0,y-1)*w+x])||dark(rgb[Math.min(h-1,y+1)*w+x]))bounded++;
+        return bounded>=tail*.65;
+    }
     static List<Control> scan(int[] rgb,int w,int h,int sw,int sh){
         ArrayList<Control> out=new ArrayList<>();if(w<200||h<90||rgb.length!=w*h)return out;
         ArrayList<Bar> bars=new ArrayList<>();
@@ -60,9 +73,10 @@ final class BattleVision {
             int darkCount=0,both=0,n=0;
             for(int x=b.left;x<=b.right;x+=2){
                 n++;boolean above=dark(rgb[Math.max(0,b.top-1)*w+x]),below=dark(rgb[Math.min(h-1,b.bottom+1)*w+x]);if(above||below)darkCount++;if(above&&below)both++;}
-            if(darkCount<Math.max(2,n*.30))continue;
+            boolean compact=compactTrack(b,rgb,w,h);
+            if(!compact&&darkCount<Math.max(2,n*.30))continue;
             // A thin or depleted red bar is hostile only with a bounded health track.
-            if((b.bottom==b.top||b.width()<Math.max(8,w/100))&&both<Math.max(2,n*.65))continue;
+            if(!compact&&(b.bottom==b.top||b.width()<Math.max(8,w/100))&&both<Math.max(2,n*.65))continue;
             if(b.team==2){
                 boolean resource=player!=null&&b.y()>player.y()&&b.y()-player.y()<h*.034&&
                     (Math.abs(b.left-player.left)<w*.015||Math.min(b.right,player.right)-Math.max(b.left,player.left)>=b.width()*.55);
@@ -70,8 +84,8 @@ final class BattleVision {
                     resource=true;break;}
                 if(resource)continue;
             }
-            out.add(new Control(b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));
-            if(b.team==2){
+            out.add(new Control(compact?"ENEMY MINION":b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));
+            if(b.team==2&&!compact){
                 int end=b.right,limit=Math.min(w-3,b.left+(int)(w*.095));
                 for(int x=b.right+1;x<=limit;x++){
                     if(!dark(rgb[b.y()*w+x])||!dark(rgb[Math.max(0,b.top-1)*w+x])||!dark(rgb[Math.min(h-1,b.bottom+1)*w+x]))break;

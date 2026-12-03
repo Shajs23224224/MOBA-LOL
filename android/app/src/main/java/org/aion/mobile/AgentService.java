@@ -194,9 +194,10 @@ public class AgentService extends AccessibilityService {
     private boolean entered;
     private String lastObservation="";
     private android.widget.TextView badge;
+    private long lastAssessment;
     private void report(String message){
         if(learner!=null){message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · "+learner.brain.learning.status()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
-            performanceStatus=assessment();}
+            if(SystemClock.uptimeMillis()-lastAssessment>=1000){performanceStatus=assessment();lastAssessment=SystemClock.uptimeMillis();}}
         status=message;lastObservation=message;
         if(badge!=null)badge.setText("Detener AION");
     }
@@ -242,9 +243,10 @@ public class AgentService extends AccessibilityService {
         String experts=prefs.getString("experts_v1","");
         if(!experts.isEmpty())try{learner.experts.restore(android.util.Base64.decode(experts,2));}catch(IllegalArgumentException ignored){}
         saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
-            .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
+            .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2))
+            .putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();
         learner.forceCheckpoint=()->{if(saveTactical!=null)saveTactical.run();saveBrain();};
-        learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
+        learner.checkpoint=()->{if(learner.neuralUpdates%16==0){saveTactical.run();saveBrain();}};
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
@@ -304,6 +306,12 @@ public class AgentService extends AccessibilityService {
         else decide(controls);
     }
     private void decide(List<MatchPolicy.Control> controls){
+        int session=generation;
+        if(learner!=null)learner.deferLearning=true;
+        try{decideFrame(controls);}
+        finally{if(session==generation&&learner!=null)learner.flushLearning();}
+    }
+    private void decideFrame(List<MatchPolicy.Control> controls){
         if(!focused()){stop("El cliente perdió el foco.");return;}
         long now=SystemClock.uptimeMillis();
         int width=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels;
@@ -374,7 +382,9 @@ public class AgentService extends AccessibilityService {
             releaseStick();later(90);return;
         }
         MatchPolicy.Move baseline=policy.decide(controls,now);
-        OnlinePolicy.Choice micro=learner.choose(baseline,controls,state,now);
+        // The Dyrroth planner already evaluates predictive combat candidates. Avoid a duplicate search.
+        OnlinePolicy.Choice micro=learner.dyrroth.active()&&state.enemy()!=null&&!learner.tactics.retreat(now)?
+            learner.tactics.engage(null,controls,state,now):learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
         OnlinePolicy.Choice choice=balance.choose(micro,macro,controls,state,learner.tactics,explorer,now);
         if(!learner.dyrroth.active()&&choice!=null && !choice.arm().equals("fixed") && !choice.arm().startsWith("macro/")
@@ -389,11 +399,12 @@ public class AgentService extends AccessibilityService {
         }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
-        if(state.enemy()==null&&!learner.tactics.retreat(now)&&SiegePlanner.supersedes(choice)){
-            var route=learner.siege.plan(controls,state,learner.towers,now);
-            if(route!=null)choice=route;
-            if(learner.tactics.timing.ready("attack",now)){
-                var farm=learner.siege.farm(controls,state,learner.towers,now);if(farm!=null)choice=farm;
+        if(state.enemy()==null&&!learner.tactics.retreat(now)){
+            var farm=learner.tactics.timing.ready("attack",now)?learner.siege.farm(controls,state,learner.towers,now):null;
+            if(farm!=null)choice=farm;
+            else if(SiegePlanner.supersedes(choice)){
+                var route=learner.siege.plan(controls,state,learner.towers,now);
+                if(route!=null)choice=route;
             }
         }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state)){
@@ -613,21 +624,23 @@ public class AgentService extends AccessibilityService {
         int sw=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels,sh=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
         float x=Math.max(1,Math.min(sw-2,m.control().x())),y=Math.max(1,Math.min(sh-2,m.control().y()));
         boolean stick=m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
-        float radius=Math.min(sw,sh)*(m.name().startsWith("Dyrroth")&&!stick?.12f:.07f);
+        float radius=Math.min(sw,sh)*(stick||m.name().startsWith("Dyrroth")?.12f:.07f);
         GestureDescription.Builder builder=new GestureDescription.Builder();
         Path path=new Path();
         int holdMs=0;
         OnlinePolicy.Choice actual=choice;
         if(stick){
             if(held==null){originX=x;originY=y;endX=x;endY=y;if(!compatibleGestures)motor.reset();}
-            boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
-            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo"));
+            boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack");
+            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):choice.before().enemy()!=null?motor.pursuit(m.dx(),m.dy(),m.duration()):motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo"));
             actual=new OnlinePolicy.Choice(new MatchPolicy.Move(m.name(),m.control(),command.x(),command.y(),command.durationMs()),choice.arm(),choice.before());
             path.moveTo(endX,endY);
             endX=Math.max(1,Math.min(sw-2,originX+command.x()*radius));endY=Math.max(1,Math.min(sh-2,originY+command.y()*radius));
             path.lineTo(endX,endY);
             // Move to the selected offset quickly, then hold it with the SAME pointer.
             if(compatibleGestures){
+                for(float[] point:MotorIntent.holdTail(endX,endY,endX-originX,endY-originY,command.durationMs()))
+                    path.lineTo(Math.max(1,Math.min(sw-2,point[0])),Math.max(1,Math.min(sh-2,point[1])));
                 held=null;builder.addStroke(new GestureDescription.StrokeDescription(path,0,command.durationMs(),false));
             }else{
                 int slideMs=reactive?45:85;holdMs=command.durationMs()-slideMs;

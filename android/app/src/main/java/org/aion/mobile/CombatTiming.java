@@ -24,7 +24,7 @@ final class CombatTiming {
         }return arm;
     }
     private static String iconKey(Control c){String[] p=c.label().split("/");return p.length>=3?"icon/"+p[1]+"/"+p[2]:"";}
-    private static boolean attack(String a){return a.equals("attack");}
+    private static boolean attack(String a){return a.equals("attack")||a.equals("siege/farm");}
     private static boolean skill(String a){return a.startsWith("skill")||a.startsWith("aim/")||a.startsWith("cast/")||a.equals("probe");}
     private static boolean nearby(Control a,Control b,int w){return a!=null&&b!=null&&Math.hypot(a.x()-b.x(),a.y()-b.y())<w*.075;}
     private void learn(String k,float v){var e=memory.read(k);memory.update(k,new OnlinePolicy.Estimate(Math.min(1000000,e.visits()+1),e.value()+Math.max(.12f,1f/(e.visits()+1))*(v-e.value())));}

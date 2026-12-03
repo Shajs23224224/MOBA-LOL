@@ -19,8 +19,8 @@ final class ThreatVision {
         for(int y=t;y<b;y++)for(int x=l;x<rr;x++){
             if(!warning(px[y*w+x]))continue;
             boolean bar=false;
-            for(Control e:entities)if((e.label().equals("PLAYER")||e.label().equals("ALLY")||e.label().equals("ENEMY"))
-                &&Math.abs(e.x()*w/sw-x)<Math.max(8,e.barWidth()*w/768+6)&&Math.abs(e.y()*h/sh-y)<h*.035){bar=true;break;}
+            for(Control e:entities)if(e.label().matches("PLAYER|ALLY|ENEMY|ENEMY MINION|ALLY MINION")
+                &&Math.abs(e.x()*w/sw-x)<Math.max(8,e.barWidth()*w/768+12)&&Math.abs(e.y()*h/sh-y)<h*.035){bar=true;break;}
             if(!bar)mask[y*w+x]=1;
         }
         for(int y=t;y<b;y++)for(int x=l;x<rr;x++){
@@ -41,8 +41,15 @@ final class ThreatVision {
             }else if(Math.max(bw,bh)>=w*.045&&aspect>=3&&bh>=3&&bw>=3){
                 // Long telegraph: preserve its two endpoints; only diagonal/vertical lines, not health bars.
                 if(bh>=w*.023)out.add(new Control("THREAT/LINE",cx*sw/w,cy*sh/h,Math.max(bw,bh)*sw/w/2));
-            }else if(bw<=w*.04&&bh<=h*.075&&aspect<3&&fill>=.28)
-                out.add(new Control("THREAT/PROJECTILE",sx*sw/(tail*w),sy*sh/(tail*h),Math.max(bw,bh)*sw/w/2));
+            }else if(bw<=w*.04&&bh<=h*.075&&aspect<3&&fill>=.28){
+                // Red armor and minion bodies are not independent missile evidence.
+                boolean body=false;
+                for(Control e:entities)if(e.label().matches("PLAYER|ALLY|ENEMY|ENEMY MINION|ALLY MINION")){
+                    double dx=Math.abs(cx-e.x()*w/(double)sw),dy=cy-e.y()*h/(double)sh;
+                    if(dx<w*.029&&dy>=-h*.008&&dy<h*.13){body=true;break;}
+                }
+                if(!body)out.add(new Control("THREAT/PROJECTILE",sx*sw/(tail*w),sy*sh/(tail*h),Math.max(bw,bh)*sw/w/2));
+            }
         }
         out.sort(Comparator.comparingDouble(c->Math.hypot(c.x()-ox*sw/(double)w,c.y()-oy*sh/(double)h)));
         return out.size()>20?new ArrayList<>(out.subList(0,20)):out;

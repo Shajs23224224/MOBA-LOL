@@ -199,6 +199,8 @@ final class HudVision {
             MatchPolicy.Control self=MatchPolicy.get(entities,"PLAYER");
             int[] player=self==null?null:new int[]{self.x()*384/source.getWidth(),self.y()*h/source.getHeight(),self.barWidth()};
             int[] stick=v.stickKnob();
+            int[] anchor=v.mobileStickAnchor(source);
+            if(anchor!=null&&(stick==null||Math.hypot(stick[0]-anchor[0],stick[1]-anchor[1])<h*.23))stick=anchor;
             if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
             int[] attack=v.sword();
             // The attack ring is lower than the ability arc. Reject any overlap with detected skill discs.
@@ -207,7 +209,6 @@ final class HudVision {
                 int ax=attack[0]*source.getWidth()/384,ay=attack[1]*source.getHeight()/h;
                 if(heroSkills.stream().anyMatch(c->c.label().startsWith("HUD/DYRROTH_SLOT/")&&Math.hypot(c.x()-ax,c.y()-ay)<source.getWidth()*.04))attack=null;
             }
-            if(stick==null)stick=v.mobileStickAnchor(source);
             if(stick==null && attack==null)return;
             out.addAll(entities);
             out.addAll(upgrades);

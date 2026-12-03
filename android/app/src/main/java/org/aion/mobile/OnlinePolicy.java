@@ -152,6 +152,7 @@ final class OnlinePolicy {
     private double change(int before,int after){return Math.max(-1,Math.min(1,(before-after)/8.0));}
     void observe(State after,long now){
         if(pending==null)return;
+        if(pending.arm.equals("siege/farm")){discard();return;} // no hero/tower reward attribution to minion attacks
         Choice action=pending;
         State before=action.before;
         long age=now-completedAt;
@@ -197,6 +198,16 @@ final class OnlinePolicy {
             reward=Math.max(-1,Math.min(1,reward));
             }
         }
+        pending=null;
+        if(deferLearning){deferred=new Training(action,after,reward);return;}
+        learn(action,after,reward);
+    }
+    boolean deferLearning;
+    private record Training(Choice action,State after,double reward){}
+    private Training deferred;
+    void flushLearning(){Training job=deferred;deferred=null;if(job!=null)learn(job.action,job.after,job.reward);}
+    private void learn(Choice action,State after,double reward){
+        State before=action.before;
         Estimate old=memory.read(action.key());
         float rate=Math.max(.16f,1f/(1+old.visits));
         tactics.outcome(action,after);
@@ -204,6 +215,5 @@ final class OnlinePolicy {
         brain.performance.verified(action,reward);
         if(AdaptiveBrain.supports(action)){int checks=brain.learning.promotions()+brain.learning.rejections();boolean promoted=brain.observe(action,after,reward);neuralUpdates++;if(promoted||checks!=brain.learning.promotions()+brain.learning.rejections())forceCheckpoint.run();checkpoint.run();}
         update(action.key(),reward,rate);
-        pending=null;
     }
 }

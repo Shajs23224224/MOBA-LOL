@@ -223,9 +223,18 @@ final class SiegePlanner {
         if(s.enemy()!=null||s.player()==null||tower.dangerous())return null;
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
         if(attack==null)return null;
+        Control nearest=null;double distance=s.screenWidth()*.18;
         for(Control c:controls)if(c.label().matches("ENEMY MINION|MINION ENEMIGO|SUBDITO ENEMIGO|ENEMY CANNON MINION")
-            &&TargetSafety.visibleHostile(c,controls,s.screenWidth())&&d(c,s.player())<s.screenWidth()*.10)
-            return new OnlinePolicy.Choice(new Move("Limpiar oleada enemiga",attack,0,0,80),"siege/farm",s);
+            &&TargetSafety.visibleHostile(c,controls,s.screenWidth())&&d(c,s.player())<distance){
+            nearest=c;distance=d(c,s.player());
+        }
+        if(nearest!=null){
+            if(distance<s.screenWidth()*.10)
+                return new OnlinePolicy.Choice(new Move("Limpiar oleada enemiga",attack,0,0,80),"siege/farm",s);
+            Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
+            if(stick!=null)return new OnlinePolicy.Choice(new Move("Acercarse a oleada enemiga",stick,
+                (float)((nearest.x()-s.player().x())/distance),(float)((nearest.y()-s.player().y())/distance),450),"siege/farmApproach",s);
+        }
         return null;
     }
     void completed(OnlinePolicy.Choice c,long now){
