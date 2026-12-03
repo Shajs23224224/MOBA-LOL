@@ -13,13 +13,15 @@ import java.util.*;
 
 public class AgentService extends AccessibilityService {
     static AgentService instance;
-    static String status="Servicio en espera.";
+    static volatile String status="Servicio en espera.";
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final MatchPolicy policy=new MatchPolicy();
     private OnlinePolicy learner;
     private MatchStrategy strategy;
     private Navigation navigation;
     private Runnable saveTactical;
+    private android.util.AtomicFile brainFile;
+    private final java.util.concurrent.ExecutorService disk=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int lifetime;
     private final Runnable tick=this::observe;
     private String target="";
@@ -67,7 +69,7 @@ public class AgentService extends AccessibilityService {
     private String lastObservation="";
     private android.widget.TextView badge;
     private void report(String message){
-        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+")";
+        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles();
         status=message;lastObservation=message;
         if(badge!=null)badge.setText("Detener AION · "+message);
     }
@@ -101,6 +103,8 @@ public class AgentService extends AccessibilityService {
             }
         };
         learner=new OnlinePolicy(memory);
+        brainFile=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_brain_"+pkg+".bin"));
+        try{if(brainFile.getBaseFile().length()<=4_000_000)learner.brain.restore(brainFile.readFully());}catch(java.io.IOException ignored){}
         String saved=prefs.getString("combat_net_v1","");
         if(!saved.isEmpty())try{learner.combat.restore(android.util.Base64.decode(saved,2));}catch(IllegalArgumentException ignored){}
         String weights=prefs.getString("tactical_v1","");
@@ -109,15 +113,25 @@ public class AgentService extends AccessibilityService {
         if(!experts.isEmpty())try{learner.experts.restore(android.util.Base64.decode(experts,2));}catch(IllegalArgumentException ignored){}
         saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
             .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
-        learner.checkpoint=()->{if(learner.neuralUpdates%32==0)saveTactical.run();prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
+        learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
         strategy=new MatchStrategy(memory);navigation=new Navigation();
         reading=false;towerLabel=null;mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
-    void stop(String reason){ generation++;releaseStick(); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
+    private void saveBrain(){
+        if(learner==null||brainFile==null)return;
+        final byte[] bytes=learner.brain.snapshot();
+        final android.util.AtomicFile file=brainFile;
+        disk.execute(()->{
+            java.io.FileOutputStream stream=null;
+            try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);}
+            catch(java.io.IOException error){if(stream!=null)file.failWrite(stream);}
+        });
+    }
+    void stop(String reason){ generation++;releaseStick();saveBrain(); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
-    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();super.onDestroy();}
+    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();disk.shutdown();super.onDestroy();}
     private void later(long ms){ui.removeCallbacks(tick);ui.postDelayed(tick,ms);}
     private boolean matches(AccessibilityNodeInfo n){return n!=null && target.contentEquals(n.getPackageName()==null?"":n.getPackageName());}
     private boolean focused(){
@@ -170,6 +184,7 @@ public class AgentService extends AccessibilityService {
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
         if(MatchPolicy.inMatch(state.stage()) && now<missionUntil)controls.add(new MatchPolicy.Control("MISSION/"+mission,0,0));
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))missionUntil=0;
+        learner.brain.memory.frame(state,controls);
         strategy.boundary(controls,state,now);
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))learner.discovery.reset();
         learner.discovery.observe(controls,state,now);
@@ -198,7 +213,7 @@ public class AgentService extends AccessibilityService {
         lastCapture=SystemClock.uptimeMillis();
         takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
-                if(session!=generation)return; releaseStick();report("Captura no disponible; gesto detenido");later(500);
+                if(session!=generation)return; releaseStick();learner.brain.memory.add(SessionMemory.Kind.ERROR,"capture",code);report("Captura no disponible; gesto detenido");later(500);
             }
             public void onSuccess(ScreenshotResult result){
                 Bitmap copy;
@@ -246,7 +261,7 @@ public class AgentService extends AccessibilityService {
         later(m.name().equals("Regresar a base")?8500:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
-        if(session==generation){held=null;motor.reset();report("Android canceló o rechazó el gesto");later(750);}
+        if(session==generation){held=null;motor.reset();if(learner!=null)learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture");report("Android canceló o rechazó el gesto");later(750);}
     }
     private void act(OnlinePolicy.Choice choice){
         MatchPolicy.Move m=choice.move();

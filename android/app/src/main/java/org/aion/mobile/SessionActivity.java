@@ -14,6 +14,8 @@ public class SessionActivity extends Activity {
     private final Handler handler = new Handler();
     private TextView target, status;
     private Button start;
+    private static final int EXPORT=91;
+    private String exportPackage;
     private String pkg() { return getPreferences(MODE_PRIVATE).getString("client", ""); }
     private final Runnable refresh = new Runnable() {
         public void run() {
@@ -59,11 +61,46 @@ public class SessionActivity extends Activity {
                     catch (RuntimeException err) { AgentService.instance.stop("Android no pudo abrir el cliente."); }
                 }).show();
         });
+        Button export = new Button(this);box.addView(export);export.setText("EXPORTAR EXPERIENCIAS JSONL");
+        export.setOnClickListener(v->{
+            if(AgentService.running()){AgentService.status="Detén la sesión antes de exportar.";return;}
+            if(pkg().isEmpty()){choose();return;}exportPackage=pkg();
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE,"aion-experiences.jsonl");startActivityForResult(i,EXPORT);
+        });
         status = new TextView(this);
         box.addView(status);
         TextView help = new TextView(this);
         help.setText("Regresa a esta pantalla para detener la sesión. Puedes salir al inicio del teléfono para interrumpir los gestos. La visión se procesa en el dispositivo.");
         box.addView(help);
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=EXPORT||result!=RESULT_OK||data==null||data.getData()==null||exportPackage==null)return;
+        final var uri=data.getData();final String p=exportPackage;
+        new Thread(()->{
+            try{
+                var file=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_brain_"+p+".bin"));
+                if(file.getBaseFile().length()>4_000_000)throw new java.io.IOException("Estado demasiado grande");
+                var brain=new AdaptiveBrain();if(!brain.restore(file.readFully()))throw new java.io.IOException("Estado no válido");
+                int count=0;
+                try(var stream=getContentResolver().openOutputStream(uri,"wt")){
+                    if(stream==null)throw new java.io.IOException("No disponible");
+                    for(var trace:brain.memory.episodes()){
+                        var d=trace.data();int n=LearnedDynamics.STATE;
+                        if(d.length!=2*n+6)continue;
+                        org.json.JSONObject row=new org.json.JSONObject();
+                        org.json.JSONArray from=new org.json.JSONArray(),next=new org.json.JSONArray(),action=new org.json.JSONArray();
+                        for(int j=0;j<n;j++){from.put(d[j]);next.put(d[n+j]);}
+                        for(int j=0;j<3;j++)action.put(d[2*n+3+j]);
+                        row.put("state",from);row.put("next_state",next);row.put("action", (int)d[2*n]);row.put("reward",d[2*n+1]);
+                        row.put("is_movement",d[2*n+2]>.5f);row.put("motor",action);row.put("authorized",true);
+                        stream.write((row.toString()+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));count++;
+                    }
+                }
+                AgentService.status="Exportadas "+count+" transiciones reales observadas.";
+            }catch(Exception e){AgentService.status="No se pudo exportar: "+e.getMessage();}
+        },"aion-export").start();
     }
     private void choose() {
         if (AgentService.running()) AgentService.instance.stop("Selección de cliente.");

@@ -35,6 +35,7 @@ final class OnlinePolicy {
     int neuralUpdates;
     final CombatNetwork combat=new CombatNetwork();
     final TacticalExperts experts=new TacticalExperts();
+    final AdaptiveBrain brain=new AdaptiveBrain();
     Runnable checkpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
@@ -45,6 +46,7 @@ final class OnlinePolicy {
     OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);}
     void completed(Choice action,long now){
         discovery.completed(action,now);
+        brain.completed(action);
         if(action.arm.equals("probe") || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
@@ -58,6 +60,7 @@ final class OnlinePolicy {
         boolean won=get(controls,"VICTORIA","VICTORY")!=null;
         boolean lost=get(controls,"DERROTA","DEFEAT")!=null;
         if(won!=lost){
+            brain.memory.add(SessionMemory.Kind.OUTCOME,won?"VICTORY":"DEFEAT",won?1:-1);
             Set<String> credited=new HashSet<>();
             Iterator<Recent> it=recent.descendingIterator();
             while(it.hasNext()){
@@ -109,15 +112,15 @@ final class OnlinePolicy {
         if(options.isEmpty())return new Choice(initial,"fixed",s);
         long total=0;
         for(Choice c:options)total+=memory.read(c.key()).visits;
-        Choice best=null;double highest=Double.NEGATIVE_INFINITY;
+        double[] scores=new double[options.size()];int idx=0;
         for(Choice c:options){
             Estimate e=memory.read(c.key());
             double score=e.value+.43*Math.sqrt(Math.log(total+2)/(1.+e.visits));
             if(CombatNetwork.supports(c))score+=.35*combat.predict(c)+.30*tactical.preference(c)+.35*experts.predict(c);
             if(c.move.control().equals(initial.control()))score+=.035;
-            if(score>highest){best=c;highest=score;}
+            scores[idx++]=score;
         }
-        return best;
+        return brain.select(options,scores);
     }
     private boolean comparable(Control a,Control b,int width){
         return a!=null && b!=null && Math.hypot(a.x()-b.x(),a.y()-b.y())<=width*.14;
@@ -149,7 +152,8 @@ final class OnlinePolicy {
         }
         Estimate old=memory.read(action.key());
         float rate=Math.max(.16f,1f/(1+old.visits));
-        if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);neuralUpdates++;checkpoint.run();}
+        if(CombatNetwork.supports(action)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);}
+        if(AdaptiveBrain.supports(action)){brain.observe(action,after,reward);neuralUpdates++;checkpoint.run();}
         update(action.key(),reward,rate);
         pending=null;
     }
