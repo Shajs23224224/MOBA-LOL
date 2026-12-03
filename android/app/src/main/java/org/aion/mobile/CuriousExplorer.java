@@ -1,0 +1,101 @@
+package org.aion.mobile;
+import java.util.*;
+import static org.aion.mobile.MatchPolicy.*;
+
+/** Intrinsic reward based on actual map progress and first visits, with persistent direction commitments. */
+final class CuriousExplorer {
+    private final OnlinePolicy.Memory memory;
+    private final SessionMemory log;
+    private Control target,before;
+    private int[] previousScene;
+    private float dx,dy,actualX,actualY;private long committedUntil;
+    private int blocked,steps,mode;
+    private boolean pending;
+    float reward;
+    CuriousExplorer(OnlinePolicy.Memory memory,SessionMemory log){this.memory=memory;this.log=log;}
+    private static String cell(Control c){return "curiosity/cell/"+Math.min(9,c.x()/100)+"/"+Math.min(9,c.y()/100);}
+    private static double distance(Control a,Control b){return Math.hypot(a.x()-b.x(),a.y()-b.y());}
+    private static boolean joystick(Control c){return c!=null&&c.label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");}
+    private int[] scene(List<Control> controls){int[] x=new int[24];int n=0;for(Control c:controls)if(c.label().equals("SCENE")&&n<24)x[n++]=c.barWidth();return n==24?x:null;}
+    private void update(String key,float r){
+        var old=memory.read(key);memory.update(key,new OnlinePolicy.Estimate(Math.min(1000000,old.visits()+1),old.value()+.16f*(r-old.value())));
+    }
+    void observe(List<Control> controls,OnlinePolicy.State state,long now){
+        if(!inMatch(state.stage())){target=null;before=null;pending=false;blocked=steps=0;committedUntil=0;return;}
+        Control self=get(controls,"MAP_SELF");int[] current=scene(controls);
+        if(pending){
+            double progress=0;boolean moved=false;
+            if(self!=null&&before!=null){
+                moved=distance(before,self)>=12;
+                if(target!=null)progress=(distance(before,target)-distance(self,target))/100.;
+                if(moved){
+                    var v=memory.read(cell(self));float novelty=(float)(1/Math.sqrt(1+v.visits()));
+                    reward=(float)Math.max(-1,Math.min(1,.45*novelty+.55*progress));
+                    update(cell(self),reward);
+                }else reward=-.25f;
+            }else if(current!=null&&previousScene!=null){
+                int changed=0;for(int i=0;i<24;i++)if(Math.abs(current[i]-previousScene[i])>=9)changed++;
+                moved=changed>=5;reward=moved?.10f:-.25f;
+            }else { reward=0;pending=false;return; }
+            if(state.enemy()!=null&&moved)reward=Math.min(1,reward+.35f);
+            blocked=moved?0:blocked+1;
+            int heading=Math.floorMod((int)Math.round(Math.atan2(actualY,actualX)*8/Math.PI),16);
+            update("curiosity/heading/"+heading,reward);
+            log.add(SessionMemory.Kind.TACTIC,"curiosity",reward,moved?1:0,heading,(float)progress);
+            // After repeated no-progress observations, choose a new direction rather than oscillate.
+            if(blocked>=3){committedUntil=0;target=null;blocked=0;mode++;}
+            pending=false;
+        }
+        before=self;previousScene=current;
+        if(target!=null&&self!=null&&distance(target,self)<36){target=null;committedUntil=0;}
+    }
+    private Control pickTarget(List<Control> controls,Control self){
+        Control best=null;double score=-Double.MAX_VALUE;
+        for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO")||c.label().equals("MAP_ENEMY_STRUCTURE")){
+            double d=distance(c,self);if(d<35)continue;
+            double q=(c.label().equals("MAP_ENEMY_HERO")?2.0:1.)-d/1200.-.08*memory.read(cell(c)).visits();
+            if(q>score){score=q;best=c;}
+        }
+        if(best!=null)return best;
+        // Explore unvisited sectors when no enemy markers remain; these are navigation goals, not entities.
+        for(int y=100;y<=900;y+=200)for(int x=100;x<=900;x+=200){
+            Control candidate=new Control("MAP_EXPLORE",x,y);
+            double d=distance(candidate,self);if(d<100||d>600)continue;
+            var v=memory.read(cell(candidate));double q=1/Math.sqrt(1+v.visits())-.001*d;
+            if(q>score){score=q;best=candidate;}
+        }return best;
+    }
+    OnlinePolicy.Choice plan(List<Control> controls,OnlinePolicy.State state,long now){
+        Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
+        if(!inMatch(state.stage())||!joystick(stick)||state.player()==null)return null;
+        if(state.enemy()!=null||get(controls,"ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER","ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO")!=null){target=null;committedUntil=0;return null;}
+        Control self=get(controls,"MAP_SELF");
+        if(now>=committedUntil||steps==0){
+            target=self==null?null:pickTarget(controls,self);
+            if(target!=null){
+                double d=distance(self,target);if(d<1)return null;
+                dx=(float)((target.x()-self.x())/d);dy=(float)((target.y()-self.y())/d);
+            }else{
+                Control selected=null;double best=-Double.MAX_VALUE;
+                for(Control c:controls)if(c.label().startsWith("PATH/")){
+                    int i;try{i=Integer.parseInt(c.label().substring(5));}catch(NumberFormatException e){continue;}
+                    var v=memory.read("curiosity/heading/"+i);
+                    double q=c.barWidth()+12/Math.sqrt(1+v.visits())+12*v.value();
+                    if(steps>0)q-=18*Math.max(0,(c.x()*dx+c.y()*dy)/1000.);
+                    q+=((i+mode)%16)*.02;
+                    if(q>best){best=q;selected=c;}
+                }
+                if(selected==null)return null;
+                dx=selected.x()/1000f;dy=selected.y()/1000f;
+            }
+            committedUntil=now+6500;steps++;
+        }else if(self!=null&&target!=null){
+            double d=distance(self,target);
+            if(d>35){float tx=(float)((target.x()-self.x())/d),ty=(float)((target.y()-self.y())/d);
+                if(tx*dx+ty*dy>.2f){dx=.7f*dx+.3f*tx;dy=.7f*dy+.3f*ty;}}
+        }
+        String name=target==null?"Explorar terreno":target.label().equals("MAP_ENEMY_HERO")?"Buscar rival en minimapa":target.label().equals("MAP_ENEMY_STRUCTURE")?"Avanzar a territorio enemigo":"Explorar sector del minimapa";
+        return new OnlinePolicy.Choice(new Move(name,stick,dx,dy,560),"explore",state);
+    }
+    void completed(OnlinePolicy.Choice c){pending=c.arm().equals("explore");if(pending){actualX=c.move().dx();actualY=c.move().dy();}}
+}

@@ -55,7 +55,7 @@ final class MatchPolicy {
         if(low!=null && recall!=null) return new Move("Regresar a base",recall,0,0,80);
         Control enemy=get(controls,"ENEMY","ENEMIGO","HEROE ENEMIGO","HÉROE ENEMIGO","ENEMY HERO");
         Control player=get(controls,"PLAYER","JUGADOR");
-        Control objective=get(controls,"OBJETIVO","OBJECTIVE","TORTUGA","TURTLE","LORD","TURRET","TORRE");
+        Control objective=get(controls,"OBJETIVO","OBJECTIVE","TORTUGA","TURTLE","LORD","ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER");
         Control goal=enemy!=null?enemy:objective;
         if(stick!=null && player!=null && goal!=null && (enemy==null || atk==null || turn%3==0)) {
             float dx=goal.x-player.x,dy=goal.y-player.y;
@@ -64,7 +64,7 @@ final class MatchPolicy {
         }
         Control skill=get(controls,"HABILIDAD "+(turn%3+1),"SKILL "+(turn%3+1),"ULTIMATE","ULTRA");
         if(enemy!=null && skill!=null && turn%2==1) return new Move("Usar habilidad",skill,0,0,90);
-        return atk==null?null:new Move("Ataque básico",atk,0,0,80);
+        return atk==null||enemy==null?null:new Move("Ataque básico",atk,0,0,80);
     }
     void completed(Move m,long now) { turn++; last=m.control.label; lastAt=now; }
 }

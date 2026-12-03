@@ -1,0 +1,33 @@
+package org.aion.mobile;
+import java.util.*;
+import static org.aion.mobile.MatchPolicy.*;
+
+/** Explicit team identity takes precedence over unlabeled geometry. Unknown structures are not attackable. */
+final class TargetSafety {
+    static boolean ally(String label){return label.matches(".*(ALLY|ALLIED|ALIAD|AMIG|FRIENDLY|OWN TOWER|OWN TURRET).*");}
+    static boolean explicitEnemy(String label){return !ally(label)&&label.matches(".*(ENEMY|ENEMIG|HOSTILE).*");}
+    static boolean turret(String label){return label.matches(".*(TORRE|TOWER|TURRET|NEXUS|NEXO|STRUCTURE).*");}
+    static boolean near(Control a,Control b,int width){return Math.hypot(a.x()-b.x(),a.y()-b.y())<width*.045;}
+    static boolean visibleHostile(Control c,List<Control> controls,int width){
+        if(c==null||c.label().startsWith("MAP_")||!explicitEnemy(c.label()))return false;
+        for(Control a:controls)if(!a.label().startsWith("MAP_")&&ally(a.label())&&near(a,c,width))return false;
+        return true;
+    }
+    static void sanitize(List<Control> controls,int width){
+        ArrayList<Control> allies=new ArrayList<>();
+        for(Control c:controls)if(!c.label().startsWith("MAP_")&&ally(c.label()))allies.add(c);
+        controls.removeIf(c->!c.label().startsWith("MAP_")&&explicitEnemy(c.label())&&allies.stream().anyMatch(a->near(a,c,width)));
+    }
+    static boolean mayAttack(List<Control> controls,OnlinePolicy.State s){
+        if(s.player()==null)return false;
+        for(Control c:controls)if(visibleHostile(c,controls,s.screenWidth())
+                && Math.hypot(c.x()-s.player().x(),c.y()-s.player().y())<s.screenWidth()*.23)return true;
+        return false;
+    }
+    static boolean offensive(OnlinePolicy.Choice choice){
+        if(choice==null)return false;
+        String label=choice.move().control().label(),a=choice.arm();
+        return label.matches("ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK|HABILIDAD [123]|SKILL [123]|ULTIMATE|ULTRA")
+            ||a.startsWith("aim/")||a.startsWith("cast/")||a.equals("probe");
+    }
+}

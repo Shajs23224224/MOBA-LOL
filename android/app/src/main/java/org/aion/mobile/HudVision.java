@@ -196,14 +196,23 @@ final class HudVision {
             List<int[]> enemies=v.bars(false,player[0],player[1]);
             enemies.removeIf(e->v.notificationAt(e[0],e[1]) || (Math.abs(e[0]-player[0])<Math.max(5,player[2]/2) && Math.abs(e[1]-player[1])<=Math.max(4,h/35))
                 || (e[0]<v.w*.2 && e[1]<h*.32) || (e[0]>v.w*.70 && e[1]<h*.24));
+            for(int[] ally:allies)if(ally!=player)out.add(new MatchPolicy.Control("ALLY",ally[0]*source.getWidth()/384,ally[1]*source.getHeight()/h,ally[2]));
+            enemies.removeIf(e->allies.stream().anyMatch(a->Math.abs(a[0]-e[0])<Math.max(5,a[2]/2) && Math.abs(a[1]-e[1])<=Math.max(4,h/35)));
             for(int[] enemy:enemies)out.add(new MatchPolicy.Control("ENEMY",enemy[0]*source.getWidth()/384,enemy[1]*source.getHeight()/h,enemy[2]));
             v.icons(source,attack,out);
             v.terrain(player,source,out);
-            MatchPolicy.Control best=null;
-            for(MatchPolicy.Control c:out)if(c.label().startsWith("PATH/") && (best==null || c.barWidth()>best.barWidth()))best=c;
-            if(best!=null && best.barWidth()>0)out.add(new MatchPolicy.Control("OBJECTIVE",
-                player[0]*source.getWidth()/384+best.x()*source.getWidth()/6000,
-                player[1]*source.getHeight()/h+best.y()*source.getWidth()/6000));
+            // Read the map at higher resolution: map coordinates never become screen tap positions.
+            int sh=source.getHeight(),sw=source.getWidth();
+            int left=Math.max(0,(int)(sh*.055)),right=Math.min(sw,(int)(sh*.45)),bottom=Math.min(sh,(int)(sh*.345));
+            int mw=right-left,mh=bottom;
+            if(mw>=64&&mh>=52){
+                Bitmap crop=Bitmap.createBitmap(source,left,0,mw,mh);
+                int targetH=Math.min(256,mh),targetW=Math.max(1,mw*targetH/mh);
+                Bitmap map=Bitmap.createScaledBitmap(crop,targetW,targetH,true);
+                int[] pixels=new int[targetW*targetH];map.getPixels(pixels,0,targetW,0,0,targetW,targetH);
+                out.addAll(MiniMapVision.scan(pixels,targetW,targetH));
+                if(map!=crop)map.recycle();if(crop!=source)crop.recycle();
+            }
             String[] names={"PLAYER","JOYSTICK","ATTACK"};
             int[][] pts={player,stick,attack};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)

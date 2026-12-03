@@ -59,6 +59,14 @@ final class AdaptiveBrain {
     void observe(OnlinePolicy.Choice c,OnlinePolicy.State next,double reward){
         float[] s=LearnedDynamics.state(c.before()),t=LearnedDynamics.state(next);
         int a=LearnedDynamics.action(c);float r=(float)reward;
+        // Intrinsic prediction-error reward: only visible, confirmed forward movement gets novelty.
+        // The externally observed outcome still dominates.
+        if(c.arm().startsWith("move") && reward>0){
+            var prediction=dynamics.predict(s,a);double error=0;
+            for(int j=0;j<t.length;j++)error+=Math.abs(t[j]-prediction.next()[j]);
+            float novelty=(float)Math.min(.15,error/t.length*.5);
+            r=LearnedDynamics.clip(r+novelty,-1,1);
+        }
         dynamics.observe(s,a,t,r);actor.valueUpdate(s,t,r);council.train(s,a,t,r);
         if(executed!=null&&executed.before==c.before()&&executed.arm.equals(c.arm())){
             actor.add(new ClippedActor.Sample(s,executed.mask,executed.action,executed.log,r,t));

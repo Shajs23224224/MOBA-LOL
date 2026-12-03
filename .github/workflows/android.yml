@@ -40,13 +40,14 @@ jobs:
           java -cp "$RUNNER_TEMP/cognition" CognitionProbe "$RUNNER_TEMP/cognition/state.bin"
       - name: Check autonomous match decisions
         run: |
-          javac --release 17 -d "$RUNNER_TEMP/lab" android/app/src/main/java/org/aion/mobile/{MatchPolicy,OnlinePolicy,Policy,CombatNetwork,SkillDiscovery,MatchStrategy,Navigation,MotorIntent,TacticalExperts,LearnedDynamics,ClippedActor,ContinuousSAC,SessionMemory,RoleCouncil,AdaptiveBrain}.java android/tests/{MatchPolicyProbe,OnlinePolicyProbe,StrategyProbe,CombatProbe,MotorExpertsProbe,AdaptiveBrainProbe}.java
+          javac --release 17 -d "$RUNNER_TEMP/lab" android/app/src/main/java/org/aion/mobile/{MatchPolicy,OnlinePolicy,Policy,CombatNetwork,SkillDiscovery,MatchStrategy,Navigation,MotorIntent,TacticalExperts,LearnedDynamics,ClippedActor,ContinuousSAC,SessionMemory,RoleCouncil,AdaptiveBrain,MiniMapVision,TargetSafety,CuriousExplorer}.java android/tests/{MatchPolicyProbe,OnlinePolicyProbe,StrategyProbe,CombatProbe,MotorExpertsProbe,AdaptiveBrainProbe,ExplorationProbe}.java
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.MatchPolicyProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.OnlinePolicyProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.StrategyProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.CombatProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.MotorExpertsProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.AdaptiveBrainProbe
+          java -cp "$RUNNER_TEMP/lab" org.aion.mobile.ExplorationProbe
       - name: Android compile and lint
         run: gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
       - name: APK digest

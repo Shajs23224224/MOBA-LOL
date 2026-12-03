@@ -47,7 +47,7 @@ final class OnlinePolicy {
     void completed(Choice action,long now){
         discovery.completed(action,now);
         brain.completed(action);
-        if(action.arm.equals("probe") || action.arm.startsWith("macro/")){pending=null;return;}
+        if(action.arm.equals("probe") || action.arm.equals("explore") || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
             recent.addLast(new Recent(action.key(),now));
@@ -101,7 +101,7 @@ final class OnlinePolicy {
                 }
             }
             Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
-            if(attack!=null && (s.enemy!=null && (s.distance()<0 || s.distance()<.16) || options.isEmpty()))
+            if(attack!=null && s.enemy!=null && (s.distance()<0 || s.distance()<.16))
                 add(options,new Move("Ataque básico",attack,0,0,80),"attack",s);
             if(s.enemy!=null && (s.distance()<0 || s.distance()<.19))for(int i=1;i<=3;i++){
                 Control skill=get(controls,"HABILIDAD "+i,"SKILL "+i);
