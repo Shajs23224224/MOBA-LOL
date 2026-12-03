@@ -68,6 +68,24 @@ final class MotorExpertsProbe {
         check(!MotorIntent.recoverAnchor(noKnob,false,true));
         noKnob.removeIf(c0->c0.label().equals("PLAYER"));
         check(!MotorIntent.recoverAnchor(noKnob,true,true));
+        // Preserve original anchor even if the displaced knob is detected elsewhere.
+        var anchorFrame=new ArrayList<>(live);
+        check(MotorIntent.stabilizeAnchor(anchorFrame,true,true,100,400,1000,500));
+        check(get(anchorFrame,"JOYSTICK").x()==100 && get(anchorFrame,"JOYSTICK").y()==400);
+        anchorFrame.removeIf(c0->c0.label().equals("JOYSTICK"));
+        anchorFrame.add(new Control("JOYSTICK",170,420));
+        check(MotorIntent.stabilizeAnchor(anchorFrame,true,true,100,400,1000,500));
+        check(anchorFrame.stream().filter(c0->c0.label().equals("JOYSTICK")).count()==1);
+        check(get(anchorFrame,"JOYSTICK").x()==100);
+        check(!MotorIntent.stabilizeAnchor(anchorFrame,false,true,100,400,1000,500));
+        check(!MotorIntent.stabilizeAnchor(anchorFrame,true,true,900,400,1000,500));
+        check(MotorIntent.feedbackInterval(1200,false)==620);
+        check(MotorIntent.feedbackInterval(1200,true)==850);
+        check(MotorIntent.feedbackInterval(180,false)==180);
+        check(MotorIntent.captureTime(1000,4000,5000)==1000);
+        check(!MotorIntent.freshForMovement(5000-MotorIntent.captureTime(1000,4000,5000)));
+        check(MotorIntent.captureTime(0,4000,5000)==4000);
+        check(MotorIntent.renewalBudget(500,0)==0);
         var model=new TacticalExperts();float initial=model.predict(c);
         for(int i=0;i<160;i++)model.train(c,.8);
         float after=model.predict(c);check(after>.65 && after>initial);

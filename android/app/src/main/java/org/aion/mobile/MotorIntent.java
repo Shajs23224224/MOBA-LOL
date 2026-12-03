@@ -43,16 +43,36 @@ final class MotorIntent {
         int duration=alignment>=.88&&ground>=18?1200:alignment>=.8&&ground>=0?900:Math.max(620,c.durationMs);
         return new Command(c.x,c.y,duration);
     }
-    static boolean recoverAnchor(List<Control> controls,boolean physicallyHeld,boolean knownMatch){
-        if(!physicallyHeld||!knownMatch||LobbyPolicy.strongMenu(controls))return false;
-        return get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK")==null
+    private static boolean liveAnchorEvidence(List<Control> controls,boolean physicallyHeld,boolean knownMatch){
+        return physicallyHeld&&knownMatch&&!LobbyPolicy.strongMenu(controls)
             &&get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO")!=null
             &&get(controls,"PLAYER","JUGADOR")!=null
             &&(get(controls,"MAP_SELF")!=null||controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8);
     }
+    static boolean recoverAnchor(List<Control> controls,boolean physicallyHeld,boolean knownMatch){
+        return liveAnchorEvidence(controls,physicallyHeld,knownMatch)
+            &&get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK")==null;
+    }
+    /** A moving knob is not a new joystick centre. Only reuse the origin with
+     * independent current battlefield evidence and a physically continued stroke. */
+    static boolean stabilizeAnchor(List<Control> controls,boolean physicallyHeld,boolean knownMatch,int x,int y,int width,int height){
+        if(!liveAnchorEvidence(controls,physicallyHeld,knownMatch)||x<=0||x>=width/2||y<=height/3||y>=height-1)return false;
+        controls.removeIf(c->c.label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK"));
+        controls.add(new Control("JOYSTICK",x,y));
+        return true;
+    }
+    /** Replanning intervals are not joystick release intervals. Keep the same
+     * pointer between shorter observations instead of travelling blindly for 1.2s. */
+    static int feedbackInterval(int planned,boolean compatible){
+        return Math.min(planned,compatible?850:620);
+    }
+    /** An old valid timestamp must never become a new one just because it is stale. */
+    static long captureTime(long timestamp,long requested,long now){
+        return timestamp>0&&timestamp<=now?timestamp:requested;
+    }
     static boolean freshForMovement(long age){return age>=0&&age<=1250;}
     static boolean freshForAttack(long age){return age>=0&&age<650;}
-    static long renewalBudget(long now,long actionCompleted){return Math.max(0,900-(now-actionCompleted));}
+    static long renewalBudget(long now,long actionCompleted){return actionCompleted<=0||now<actionCompleted?0:Math.max(0,900-(now-actionCompleted));}
     // Single-stroke fallback: travel quickly to the displaced position and
     // remain close to it for the remainder of the gesture (not a slow drag).
     static float[][] holdTail(float x,float y,float dx,float dy,int duration){
