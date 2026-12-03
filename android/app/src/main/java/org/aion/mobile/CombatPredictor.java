@@ -12,6 +12,7 @@ final class CombatPredictor {
     final float[] impact={.18f,.25f,.20f,.55f,.20f};
     private record Trial(OnlinePolicy.State state,int action,float[] input,int health,int targetHealth,int bar,long time,boolean applied){}
     private Trial trial;
+    PerformanceLedger metrics;
     private record Example(float[] input,float[] target,float quality){}
     private final List<ArrayDeque<Example>> replay=new ArrayList<>();
     private int replayTurn;
@@ -72,6 +73,7 @@ final class CombatPredictor {
         if(!applied&&!kill||t.health<0||health<0||(!kill&&(t.bar<=0||s.enemy()==null||s.enemy().barWidth()<=0))){trial=null;return;}
         float loss=(float)bound((t.health-health)/100.,0,1);
         float quality=allies>0||t.input[15]>0?.30f:1f;
+        if(metrics!=null)metrics.combatOutcome(t.action,hit,damage,loss,forward(t.input,new float[H])[0],quality);
         learn(t.action,t.input,new float[]{hit?1:0,(float)damage,loss},quality,hit?age/1000.:Double.NaN);
         trial=null;
     }

@@ -6,7 +6,7 @@ import static org.aion.mobile.MatchPolicy.*;
 final class CombatExpansionProbe {
     static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
     static byte[] legacy(AdaptiveBrain b, float[] old,int count)throws Exception{
-        byte[] prefix=Arrays.copyOf(b.snapshot(),b.snapshot().length-8-b.combatPrediction.serializedBytes());prefix[3]=0x35;
+        byte[] prefix=Arrays.copyOf(b.snapshot(),b.snapshot().length-8-b.combatPrediction.serializedBytes()-b.learning.serializedBytes()-b.performance.serializedBytes());prefix[3]=0x35;
         var bytes=new ByteArrayOutputStream();bytes.write(prefix);var out=new DataOutputStream(bytes);
         AdaptiveBrain.write(out,old);for(int i=0;i<5;i++)out.writeInt(i==0?count:0);AdaptiveBrain.write(out,new float[]{.18f,.25f,.20f,.55f,.20f});out.flush();
         CRC32 crc=new CRC32();crc.update(bytes.toByteArray());out.writeLong(crc.getValue());out.flush();return bytes.toByteArray();

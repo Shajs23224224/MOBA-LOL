@@ -12,7 +12,7 @@ import java.util.*;
 
 public class SessionActivity extends Activity {
     private final Handler handler = new Handler();
-    private TextView target, status, perception;
+    private TextView target, status, perception, evaluation;
     private volatile boolean importing;
     private Button start;
     private Spinner modes; private Switch repeat;
@@ -23,6 +23,7 @@ public class SessionActivity extends Activity {
         public void run() {
             target.setText("Cliente local: " + (pkg().isEmpty() ? "sin elegir" : pkg()));
             status.setText(AgentService.status);
+            evaluation.setText(AgentService.running()?AgentService.performanceStatus:getSharedPreferences("online_v1_"+pkg(),MODE_PRIVATE).getString("evaluation_summary","Sin resultados guardados todavía."));
             perception.setText(AgentService.visionStatus+"\n"+AgentService.teamStatus+"\nTexto reconocido (última lectura):\n"+AgentService.screenText);
             modes.setEnabled(!AgentService.running()); repeat.setEnabled(!AgentService.running());
             start.setText(AgentService.running() ? "DETENER" : "ACTIVAR INTELIGENCIA ARTIFICIAL");
@@ -96,6 +97,8 @@ public class SessionActivity extends Activity {
         });
         status = new TextView(this);
         box.addView(status);
+        TextView evaluationTitle=new TextView(this);evaluationTitle.setText("EVALUACIÓN AUTÓNOMA DEL APRENDIZAJE");evaluationTitle.setTextSize(18);box.addView(evaluationTitle);
+        evaluation=new TextView(this);evaluation.setTextIsSelectable(true);box.addView(evaluation);
         perception=new TextView(this);box.addView(perception);
         TextView help = new TextView(this);
         help.setText("Regresa a esta pantalla para detener la sesión. Puedes salir al inicio del teléfono para interrumpir los gestos. La visión se procesa en el dispositivo.");
@@ -126,7 +129,7 @@ public class SessionActivity extends Activity {
         new Thread(()->{
             try{
                 var file=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_brain_"+p+".bin"));
-                if(file.getBaseFile().length()>4_000_000)throw new java.io.IOException("Estado demasiado grande");
+                if(file.getBaseFile().length()>8_000_000)throw new java.io.IOException("Estado demasiado grande");
                 var brain=new AdaptiveBrain();if(!brain.restore(file.readFully()))throw new java.io.IOException("Estado no válido");
                 int count=0;
                 try(var stream=getContentResolver().openOutputStream(uri,"wt")){

@@ -41,6 +41,7 @@ public class AgentService extends AccessibilityService {
     static volatile String teamStatus="Equipos: esperando minimapa y barras de salud.";
     static volatile String visionStatus="OCR listo · YOLO sin modelo importado";
     static volatile String screenText="";
+    static volatile String performanceStatus="Sin experiencias verificadas en esta sesión.";
     private List<ScreenSemantics.Line> textLines=Collections.emptyList();
     private List<MatchPolicy.Control> objectSignals=Collections.emptyList();
     private long textAt,objectsAt,lastObjects,lastYolo,visionAt;
@@ -194,10 +195,12 @@ public class AgentService extends AccessibilityService {
     private String lastObservation="";
     private android.widget.TextView badge;
     private void report(String message){
-        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
+        if(learner!=null){message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · "+learner.brain.learning.status()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
+            performanceStatus=assessment();}
         status=message;lastObservation=message;
         if(badge!=null)badge.setText("Detener AION");
     }
+    private String assessment(){return learner.brain.learning.detail()+"\n"+learner.brain.performance.detail()+"\n"+learner.brain.performance.combatDetail()+"\n"+learner.brain.performance.categoryDetail();}
     private void showBadge(){
         if(badge!=null)return;
         android.widget.TextView view=new android.widget.TextView(this);
@@ -231,7 +234,7 @@ public class AgentService extends AccessibilityService {
         learner=new OnlinePolicy(memory);
         brainFile=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_brain_"+pkg+".bin"));
         try{if(brainFile.getBaseFile().length()<=8_000_000)learner.brain.restore(brainFile.readFully());}catch(java.io.IOException ignored){}
-        learner.dyrroth.predictor=learner.brain.combatPrediction;
+        learner.dyrroth.predictor=learner.brain.combatPrediction;performanceStatus=assessment();
         String saved=prefs.getString("combat_net_v1","");
         if(!saved.isEmpty())try{learner.combat.restore(android.util.Base64.decode(saved,2));}catch(IllegalArgumentException ignored){}
         String weights=prefs.getString("tactical_v1","");
@@ -240,6 +243,7 @@ public class AgentService extends AccessibilityService {
         if(!experts.isEmpty())try{learner.experts.restore(android.util.Base64.decode(experts,2));}catch(IllegalArgumentException ignored){}
         saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
             .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
+        learner.forceCheckpoint=()->{if(saveTactical!=null)saveTactical.run();saveBrain();};
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
@@ -249,10 +253,10 @@ public class AgentService extends AccessibilityService {
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
         final byte[] bytes=learner.brain.snapshot();
-        final android.util.AtomicFile file=brainFile;
+        final android.util.AtomicFile file=brainFile;final String summary=assessment(),client=target;
         disk.execute(()->{
             java.io.FileOutputStream stream=null;
-            try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);}
+            try{stream=file.startWrite();stream.write(bytes);file.finishWrite(stream);if(!client.isEmpty())getSharedPreferences("online_v1_"+client,MODE_PRIVATE).edit().putString("evaluation_summary",summary).apply();}
             catch(java.io.IOException error){if(stream!=null)file.failWrite(stream);}
         });
     }
@@ -330,6 +334,7 @@ public class AgentService extends AccessibilityService {
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,learner.dyrroth.active()||lobby.dyrrothConfirmed(),learner.dyrroth.targetLocked(now));
         teamStatus+=" · Seguimiento: "+targetTracker.status();
+        learner.brain.performance.frame(controls,state);
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
         learner.towers.observe(controls,state,now);
@@ -598,9 +603,9 @@ public class AgentService extends AccessibilityService {
         later(m.name().equals("Regresar a base")?650:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
-        if(session==generation){held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null)learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(1600,350L*(1L<<Math.min(3,gestureFailures))));}
+        if(session==generation){held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null){learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);learner.brain.performance.failed();}report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(1600,350L*(1L<<Math.min(3,gestureFailures))));}
     }
-    private void act(OnlinePolicy.Choice choice){if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
+    private void act(OnlinePolicy.Choice choice){if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}if(learner!=null&&MatchPolicy.inMatch(choice.before().stage()))learner.brain.performance.latency(SystemClock.uptimeMillis()-lastCapture);try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
     private void sendAction(OnlinePolicy.Choice choice){
         MatchPolicy.Move m=choice.move();
         if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}

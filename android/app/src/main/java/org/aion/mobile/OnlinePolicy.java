@@ -46,7 +46,7 @@ final class OnlinePolicy {
     final SiegePlanner siege;
     final StructureLink structures=new StructureLink();
     final ActionGate gate=new ActionGate();
-    Runnable checkpoint=()->{};
+    Runnable checkpoint=()->{},forceCheckpoint=()->{};
     final SkillDiscovery discovery;
     private record Recent(String key,long time) {}
     private final Deque<Recent> recent=new ArrayDeque<>();
@@ -54,7 +54,10 @@ final class OnlinePolicy {
     private long completedAt;
     int updates;
     OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);dyrroth=new DyrrothTactics(memory);towers=new TowerTactics(memory);dodge=new DodgeTactics(memory);siege=new SiegePlanner(memory);}
+    private void discard(){if(pending!=null&&inMatch(pending.before.stage))brain.performance.discarded();pending=null;}
     void completed(Choice action,long now){
+        if(pending!=null)discard();
+        brain.performance.completed(action);
         discovery.completed(action,now);dyrroth.completed(action,now);towers.completed(action,now);dodge.completed(action,now);siege.completed(action,now);gate.completed(action,now);
         brain.completed(action);brain.world.completed(action,now);tactics.completed(action,now);
         if(action.arm.equals("upgrade")||action.arm.equals("probe")||inMatch(action.before.stage)&&!AdaptiveBrain.supports(action)){pending=null;return;}
@@ -80,10 +83,10 @@ final class OnlinePolicy {
                 if(credited.add(action.key))
                     update(action.key,won?1:-1,.12*Math.exp(-age/30000.));
             }
-            recent.clear();pending=null;
+            brain.performance.result(won);recent.clear();discard();forceCheckpoint.run();
         }else if(state.stage>0){
             // A new lobby or selection breaks the previous match's eligibility trace.
-            recent.clear();
+            recent.clear();brain.performance.abandon();
         }
     }
     private void update(String key,double reward,double rate){
@@ -152,33 +155,33 @@ final class OnlinePolicy {
         Choice action=pending;
         State before=action.before;
         long age=now-completedAt;
-        if(age>5500 || before.screenWidth!=after.screenWidth || action.arm.equals("fixed")){pending=null;return;}
+        if(age>5500 || before.screenWidth!=after.screenWidth || action.arm.equals("fixed")){discard();return;}
         if(age<0 || age+action.move.duration()<240 || after.stage<0)return;
         double reward;
         if(!inMatch(before.stage)){
             if(before.stage==after.stage && age<3200)return;
             reward=before.stage!=after.stage?.8:-.35;
         }else{
-            if(!inMatch(after.stage)){pending=null;return;}
+            if(!inMatch(after.stage)){discard();return;}
             boolean motor=AdaptiveBrain.movement(action);
             if(motor&&before.map!=null&&after.map!=null&&before.enemy==null){
                 double dx=after.map.x()-before.map.x(),dy=after.map.y()-before.map.y(),dist=Math.hypot(dx,dy);
-                if(dist>=180){pending=null;return;}
+                if(dist>=180){discard();return;}
                 double projection=dx*action.move.dx()+dy*action.move.dy();
                 reward=Math.max(-1,Math.min(1,projection*.035-(dist<6?.45:0)));
                 if(before.player!=null&&after.player!=null&&before.player.barWidth()>0&&after.player.barWidth()>0)reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
                 Float route=siege.takeFeedback();if(action.arm.equals("siege/route")&&route!=null)reward=route;
                 reward=Math.max(-1,Math.min(1,reward));
             }else if(!motor&&before.structure!=null&&before.enemy==null){
-                if(after.structure==null||!before.structure.label().equals(after.structure.label())||Math.hypot(before.structure.x()-after.structure.x(),before.structure.y()-after.structure.y())>before.screenWidth*.04||before.structure.barWidth()<=0||after.structure.barWidth()<=0){pending=null;return;}
+                if(after.structure==null||!before.structure.label().equals(after.structure.label())||Math.hypot(before.structure.x()-after.structure.x(),before.structure.y()-after.structure.y())>before.screenWidth*.04||before.structure.barWidth()<=0||after.structure.barWidth()<=0){discard();return;}
                 reward=change(before.structure.barWidth(),after.structure.barWidth());
                 if(before.player!=null&&after.player!=null&&before.player.barWidth()>0&&after.player.barWidth()>0)reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
                 reward=Math.max(-1,Math.min(1,reward));
             }else if(before.enemy!=null&&after.enemy==null){
                 if(!motor&&before.kills>=0&&after.kills>before.kills&&age<=1500){reward=1;brain.memory.add(SessionMemory.Kind.OUTCOME,"confirmed kill",1);}
-                else {brain.memory.add(SessionMemory.Kind.OUTCOME,"target lost: unverified",0);pending=null;return;}
+                else {brain.memory.add(SessionMemory.Kind.OUTCOME,"target lost: unverified",0);discard();return;}
             }else {
-            if((before.enemy==null)!=(after.enemy==null)||before.enemy!=null&&!sameTarget(before,after)){pending=null;return;}
+            if((before.enemy==null)!=(after.enemy==null)||before.enemy!=null&&!sameTarget(before,after)){discard();return;}
             if(!comparable(before.player,after.player,before.screenWidth)
                     || !comparable(before.goal(),after.goal(),before.screenWidth))return;
             boolean move=AdaptiveBrain.movement(action);
@@ -198,7 +201,8 @@ final class OnlinePolicy {
         float rate=Math.max(.16f,1f/(1+old.visits));
         tactics.outcome(action,after);
         if(CombatNetwork.supports(action)&&sameTarget(before,after)){combat.train(action,reward);tactical.experience(action,after,reward);experts.train(action,reward);}
-        if(AdaptiveBrain.supports(action)){brain.observe(action,after,reward);neuralUpdates++;checkpoint.run();}
+        brain.performance.verified(action,reward);
+        if(AdaptiveBrain.supports(action)){int checks=brain.learning.promotions()+brain.learning.rejections();boolean promoted=brain.observe(action,after,reward);neuralUpdates++;if(promoted||checks!=brain.learning.promotions()+brain.learning.rejections())forceCheckpoint.run();checkpoint.run();}
         update(action.key(),reward,rate);
         pending=null;
     }

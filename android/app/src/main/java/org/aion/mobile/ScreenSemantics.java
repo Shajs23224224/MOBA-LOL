@@ -26,8 +26,8 @@ final class ScreenSemantics {
             if(yy<.23&&xx>.73&&s.matches("COMPRAR RECOMENDADO|BUY RECOMMENDED|COMPRAR EQUIPO|BUY EQUIPMENT"))
                 out.add(new Control("BUY RECOMMENDED",x,y));
             if(yy<.12&&xx>.68){
-                Matcher kda=Pattern.compile("^KDA[: ]+([0-9]{1,2})\\s*/\\s*[0-9]{1,2}\\s*/\\s*[0-9]{1,2}$").matcher(s);
-                if(kda.matches())out.add(new Control("HUD/KILLS",x,y,Integer.parseInt(kda.group(1))));
+                Matcher kda=Pattern.compile("^KDA[: ]+([0-9]{1,2})\\s*/\\s*([0-9]{1,2})\\s*/\\s*([0-9]{1,2})$").matcher(s);
+                if(kda.matches()){out.add(new Control("HUD/KILLS",x,y,Integer.parseInt(kda.group(1))));out.add(new Control("HUD/DEATHS",x,y,Integer.parseInt(kda.group(2))));out.add(new Control("HUD/ASSISTS",x,y,Integer.parseInt(kda.group(3))));}
             }
             if(yy<.16&&xx<.45){
                 Matcher ping=Pattern.compile("^([0-9]{1,4})\\s*MS$").matcher(s);
