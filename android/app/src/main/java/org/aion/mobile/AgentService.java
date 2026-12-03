@@ -35,14 +35,14 @@ public class AgentService extends AccessibilityService {
     private final CombatBalance balance=new CombatBalance();
     private int gestureFailures;private boolean compatibleGestures;
     private final GestureBackend gestureBackend=new GestureBackend();
-    private long focusLostAt;
     private String motorReason="Esperando HUD";
     private final OperationWatchdog operations=new OperationWatchdog();
     private long watch(String name,long timeout){
         long id=operations.begin();int session=generation;
         ui.postDelayed(()->{
             if(session!=generation||!operations.finish(id)||target.isEmpty())return;
-            if(name.equals("gesto")){failedGesture(session);}
+            if(name.equals("gesto menú")){failedLobbyGesture(session);}
+            else if(name.equals("gesto")){failedGesture(session);}
             else {releaseStick();motorReason=name+" sin respuesta";report("Recuperando ciclo: "+name+" sin respuesta");later(120);}
         },timeout);
         return id;
@@ -240,14 +240,14 @@ public class AgentService extends AccessibilityService {
     private void report(String message){
         if(learner!=null){message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · "+learner.brain.learning.status()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
             if(SystemClock.uptimeMillis()-lastAssessment>=1000){performanceStatus=assessment();lastAssessment=SystemClock.uptimeMillis();}}
-        status=message;lastObservation=message;
-        if(badge!=null)badge.setText("Detener AION · "+motionTrace.summary()+"\n"+motorReason);
+        status=message+" · "+motionTrace.summary()+" · "+motorReason;lastObservation=status;
+        if(badge!=null)badge.setText("Detener AION");
     }
     private String assessment(){return learner.brain.learning.detail()+"\n"+learner.brain.performance.detail()+"\n"+learner.brain.performance.combatDetail()+"\n"+learner.brain.performance.categoryDetail();}
     private void showBadge(){
         if(badge!=null)return;
         android.widget.TextView view=new android.widget.TextView(this);
-        view.setText("Detener AION · "+motionTrace.summary()); view.setTextColor(0xffffffff);
+        view.setText("Detener AION"); view.setTextColor(0xffffffff);
         view.setBackgroundColor(0xd8222932);view.setTextSize(11);view.setPadding(8,4,8,4);
         view.setOnClickListener(v->stop("Sesión detenida."));
         android.view.WindowManager.LayoutParams params=new android.view.WindowManager.LayoutParams(
@@ -289,7 +289,7 @@ public class AgentService extends AccessibilityService {
             .putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();
         learner.forceCheckpoint=()->{if(saveTactical!=null)saveTactical.run();saveBrain();};
         learner.checkpoint=()->{if(learner.neuralUpdates%16==0){saveTactical.run();saveBrain();}};
-        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;gestureBackend.reset();focusLostAt=0;motorReason="Esperando HUD";balance.reset();motionCapture.reset();motionTrace.reset();
+        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;gestureBackend.reset();motorReason="Esperando HUD";balance.reset();motionCapture.reset();motionTrace.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         targetTracker.reset();mapTracker.reset();mapReader=new MiniMapVision.HudReader();hudActions=new HudActionPolicy();actionFrame=List.of();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;lastScreenshotRequest=0;lastMotionCompleted=0;captureMs=hudMs=decisionMs=0;captureRetries=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg;sessionStarted=SystemClock.uptimeMillis(); lastObservation=""; entered=false; policy.reset(); later(350);
@@ -355,37 +355,13 @@ public class AgentService extends AccessibilityService {
             ui.postDelayed(()->finish.accept("Sin callback de Android tras 3 segundos"),3000);
         }catch(RuntimeException e){finish.accept("Error: "+e.getClass().getSimpleName());}
     }
-    private AccessibilityNodeInfo targetRoot(){
-        AccessibilityNodeInfo root=getRootInActiveWindow();
-        if(matches(root))return root;
-        // An accessibility overlay may temporarily be reported as the active
-        // root. Only fall back to a genuinely focused/active target app window.
-        boolean overlay=root==null||getPackageName().contentEquals(root.getPackageName()==null?"":root.getPackageName());
-        if(root!=null)root.recycle();
-        if(!overlay)return null;
-        for(AccessibilityWindowInfo window:getWindows()){
-            if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||!window.isFocused()&&!window.isActive())continue;
-            AccessibilityNodeInfo candidate=window.getRoot();
-            if(matches(candidate))return candidate;
-            if(candidate!=null)candidate.recycle();
-        }
-        return null;
-    }
     private boolean focused(){
-        AccessibilityNodeInfo root=targetRoot();
-        try{return root!=null;}finally{if(root!=null)root.recycle();}
+        AccessibilityNodeInfo root=getRootInActiveWindow();
+        try{return matches(root);}finally{if(root!=null)root.recycle();}
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
-        if(!target.isEmpty()&&entered&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&!focused()){
-            // Do not dispatch while focus is unknown. A brief overlay transition
-            // is recovered by observe; never keep controlling the previous app.
-            pauseForFocus();
-        }
-    }
-    private void pauseForFocus(){
-        operations.cancel();clearPrefetch();releaseStick();motorReason="Foco no confirmado";
-        if(focusLostAt==0)focusLostAt=SystemClock.uptimeMillis();
-        report(motorReason);later(100);
+        if(!target.isEmpty() && entered && e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !focused())
+            stop("Sesión detenida al salir del cliente.");
     }
     private void collect(AccessibilityNodeInfo n,List<MatchPolicy.Control> out,int depth,int[] budget){
         if(n==null || depth>22 || --budget[0]<0 || !matches(n))return;
@@ -405,15 +381,11 @@ public class AgentService extends AccessibilityService {
     }
     private void observe(){
         if(target.isEmpty())return;
-        AccessibilityNodeInfo root=targetRoot();
+        AccessibilityNodeInfo root=getRootInActiveWindow();
         List<MatchPolicy.Control> controls=new ArrayList<>();
         try{
-            if(root==null){
-                long now=SystemClock.uptimeMillis();if(focusLostAt==0)focusLostAt=now;
-                releaseStick();motorReason="Esperando foco del cliente";
-                if(entered&&now-focusLostAt>1200)stop("El cliente perdió el foco.");else later(150);return;
-            }
-            focusLostAt=0;entered=true;showBadge();
+            if(!matches(root)){ if(entered)stop("El cliente perdió el foco.");else later(600); return; }
+            entered=true;showBadge();
             collect(root,controls,0,new int[]{350});
         }finally{if(root!=null)root.recycle();}
         if(Build.VERSION.SDK_INT>=30){
@@ -439,7 +411,7 @@ public class AgentService extends AccessibilityService {
         finally{if(session==generation&&learner!=null){try{learner.flushLearning();}catch(RuntimeException err){report("Aprendizaje pausado: "+err.getClass().getSimpleName());}finally{decisionMs=SystemClock.uptimeMillis()-started;}}}
     }
     private void decideFrame(List<MatchPolicy.Control> controls){
-        if(!focused()){pauseForFocus();return;}
+        if(!focused()){stop("Cliente fuera de foco.");return;}
         long now=SystemClock.uptimeMillis();
         int width=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels;
         if(towerLabel!=null && !towerTeam.equals("UNKNOWN") && now-towerSeen<650){
@@ -484,7 +456,7 @@ public class AgentService extends AccessibilityService {
             else if(motionTrace.stationary()>still)gestureBackend.result(false);
             if(!gestureBackend.continuous()&&held!=null){releaseStick();later(80);return;}
         }
-        compatibleGestures=!gestureBackend.continuous();
+        if(gameplay)compatibleGestures=!gestureBackend.continuous();
         long traversable=controls.stream().filter(c->c.label().startsWith("PATH/")&&c.barWidth()>=5).count();
         long corridors=controls.stream().filter(c->c.label().startsWith("PATH/")).count();
         long tiles=controls.stream().filter(c->c.label().equals("MAP_TERRAIN")).count();
@@ -694,7 +666,7 @@ public class AgentService extends AccessibilityService {
                 Bitmap copy;
                 try(HardwareBuffer buffer=result.getHardwareBuffer()){
                     if(!done(operation,session))return;
-                    if(!focused()){pauseForFocus();return;}
+                    if(!focused()){stop("Cliente fuera de foco.");return;}
                     long captured=result.getTimestamp(), now=SystemClock.uptimeMillis();
                     lastCapture=MotorIntent.captureTime(captured,requestedAt,now);
                     captureMs=now-requestedAt;
@@ -752,7 +724,7 @@ public class AgentService extends AccessibilityService {
         },delay);
     }
     private void processFrame(Bitmap copy,List<MatchPolicy.Control> controls,int session){
-        if(session!=generation){copy.recycle();return;}if(!focused()){copy.recycle();pauseForFocus();return;}
+        if(session!=generation||!focused()){copy.recycle();return;}
         if(!hudInFlight.compareAndSet(false,true)){copy.recycle();later(80);return;}
         final int width=copy.getWidth(),height=copy.getHeight();
         final long started=SystemClock.uptimeMillis(),operation=watch("HUD",1500);
@@ -770,7 +742,7 @@ public class AgentService extends AccessibilityService {
         });
     }
     private void handleFrame(Bitmap copy,List<MatchPolicy.Control> controls,int session){
-        if(session!=generation){copy.recycle();return;}if(!focused()){copy.recycle();pauseForFocus();return;}
+        if(session!=generation||!focused()){copy.recycle();return;}
         // During a continued stroke the knob may be displaced or invisible.
         // Preserve its original confirmed centre only with fresh match evidence.
         MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
@@ -901,18 +873,26 @@ public class AgentService extends AccessibilityService {
         });
     }
     private void actLobby(MatchPolicy.Move move){
-        if(!focused()){pauseForFocus();return;}
+        if(!focused()){stop("Cliente fuera de foco.");return;}
         final int session=generation;
         Path path=new Path();path.moveTo(move.control().x(),move.control().y());
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
         report(lobby.status());
-        final long operation=watch("gesto",move.duration()+1200L);
+        final long operation=watch("gesto menú",move.duration()+1200L);
         try{
             if(!dispatchGesture(gesture,new GestureResultCallback(){
                 @Override public void onCompleted(GestureDescription g){if(done(operation,session)){gestureFailures=0;lobby.completed(move,SystemClock.uptimeMillis());later(350);}}
-                @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
-            },ui)&&done(operation,session))failedGesture(session);
-        }catch(RuntimeException err){if(done(operation,session))failedGesture(session);}
+                @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedLobbyGesture(session);}
+            },ui)&&done(operation,session))failedLobbyGesture(session);
+        }catch(RuntimeException err){if(done(operation,session))failedLobbyGesture(session);}
+    }
+    private void failedLobbyGesture(int session){
+        if(session!=generation||target.isEmpty())return;
+        operations.cancel();clearPrefetch();releaseStick();
+        gestureFailures++;
+        motorReason="Menú: gesto no completado";
+        report(lobby.status()+" · reintentando control de menú");
+        later(Math.min(750,120L*(1L<<Math.min(3,gestureFailures))));
     }
     private boolean retainSafe(long now){
         return learner!=null&&MotorIntent.freshForMovement(now-lastCapture)&&!learner.dodge.urgent()
@@ -959,7 +939,7 @@ public class AgentService extends AccessibilityService {
         ui.removeCallbacks(expireHeldStick);
         awaitingFreshFrame=false;
         MatchPolicy.Move m=choice.move();
-        if(target.isEmpty() || !focused()){releaseStick();motorReason="Foco no confirmado";later(100);return;}
+        if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}
         if(!canGesture()){motorReason="Servicio sin permiso de gestos";report(motorReason);later(1000);return;}
         final int session=generation;
         int sw=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels,sh=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;

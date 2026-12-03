@@ -78,6 +78,8 @@ jobs:
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.ContinuousMotionProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.GestureBackendProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.HudControlsProbe
+      - name: Check lobby Android integration isolation
+        run: python3 android/tests/check_lobby_integration.py
       - name: Android compile and lint
         run: gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
       - name: APK digest
