@@ -12,6 +12,7 @@ final class Navigation {
     private boolean haveHeading;
     private Control previousMap;
     private final OnlinePolicy.Memory memory;
+    SpatialWorld world;
     Navigation(){this(null);}
     Navigation(OnlinePolicy.Memory memory){this.memory=memory;}
     void completed(Move m){
@@ -53,6 +54,7 @@ final class Navigation {
             double score=Math.max(-90,Math.min(50,c.barWidth()))*1.6+heading*(strategic?165:state.enemy()!=null?100:65);
             if(c.barWidth()<-25)score-=100;
             if(memory!=null&&map!=null){var e=memory.read(MapOrientation.terrainKey(map,MapOrientation.heading((float)x,(float)y)));if(e.visits()>0)score+=50*e.value()*Math.min(1,e.visits()/3.0);}
+            if(world!=null&&map!=null&&!choice.arm().startsWith("dodge/")&&!choice.arm().equals("tower/retreat"))score-=12*world.edgePenalty(map,MapOrientation.heading((float)x,(float)y));
             if(map!=null&&state.enemy()==null){
                 if(map.x()<150)score+=70*x;else if(map.x()>850)score-=70*x;
                 if(map.y()<150)score+=70*y;else if(map.y()>850)score-=70*y;

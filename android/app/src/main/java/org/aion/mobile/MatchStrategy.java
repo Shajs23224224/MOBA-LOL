@@ -38,7 +38,7 @@ final class MatchStrategy {
     void boundary(List<Control> controls,OnlinePolicy.State s,long now){
         if(inMatch(s.stage())){if(matchStart<0)matchStart=now;return;}
         boolean won=get(controls,"VICTORY","VICTORIA")!=null,lost=get(controls,"DEFEAT","DERROTA")!=null;
-        if(won!=lost){
+        if(won!=lost&&LobbyPolicy.strongMenu(controls)){
             for(var entry:matchVisits.entrySet()){
                 double weight=Math.min(.35,.13+.04*Math.log1p(entry.getValue()));
                 learn(entry.getKey(),won?1:-1,weight);

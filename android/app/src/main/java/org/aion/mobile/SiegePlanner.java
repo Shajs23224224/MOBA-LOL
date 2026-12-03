@@ -7,6 +7,7 @@ import static org.aion.mobile.MatchPolicy.*;
  * while confirmed observations and executed movement supervise learning. */
 final class SiegePlanner {
     private final OnlinePolicy.Memory memory;
+    SpatialWorld world;
     private record Known(Control marker,long seen,int observations){}
     private Float feedback;
     Float takeFeedback(){Float r=feedback;feedback=null;return r;}
@@ -103,6 +104,7 @@ final class SiegePlanner {
             if(axis!=null)for(Known outer:towers)if(outer!=k&&now-outer.seen<6000&&lane(outer.marker)==l
                 &&axis.progress(outer.marker)>axis.progress(self)-65&&axis.progress(outer.marker)<axis.progress(c)-105)q-=240;
             for(Control wave:controls)if(wave.label().equals("MAP_ALLY_WAVE")&&d(wave,c)<230)q+=135;
+            if(world!=null)q-=world.objectivePenalty(self,c);
             if(q>top){top=q;best=c;}
         }
         // Intercept visible map hero only if nearby and not shielded by a structure.
@@ -120,9 +122,10 @@ final class SiegePlanner {
     private static int id(int x,int y){return Math.max(0,Math.min(17,y))*18+Math.max(0,Math.min(17,x));}
     private static Control point(int id){return new Control("MAP_ROUTE",(id%18*1000+500)/18,(id/18*1000+500)/18);}
     private Control route(List<Control> controls,Control start,Control end,boolean cover){
-        int[] costs=new int[324];Arrays.fill(costs,45);int n=0;
-        for(Control c:controls)if(c.label().equals("MAP_TERRAIN")){costs[id(c.x()*18/1000,c.y()*18/1000)]=c.barWidth();n++;}
-        if(n<100)return end;
+        int[] costs=new int[324];Arrays.fill(costs,45);boolean[] observed=new boolean[324];int n=0;
+        for(Control c:controls)if(c.label().equals("MAP_TERRAIN")){int k=id(c.x()*18/1000,c.y()*18/1000);costs[k]=c.barWidth();observed[k]=true;n++;}
+        if(n<100&&(world==null||world.activeKnownCells()<100))return end;
+        if(world!=null)for(int i=0;i<324;i++)costs[i]=world.terrainCost(i,costs[i],observed[i]);
         ArrayList<Control> structures=new ArrayList<>();for(Known k:towers)structures.add(k.marker);if(core!=null)structures.add(core);
         double[] risk=new double[324],learned=new double[324];
         for(int i=0;i<324;i++){Control p=point(i);for(Control c:structures)if(d(p,c)<120)risk[i]+=cover?1:9;learned[i]=Math.max(0,-memory.read(cellKey(p)).value())*5;}
@@ -139,7 +142,8 @@ final class SiegePlanner {
                 Control p=point(v);double norm=Math.hypot(xx,yy);
                 var edge=memory.read(edgeKey(point(u),(float)(xx/norm),(float)(yy/norm)));
                 double historical=Math.max(0,-edge.value())*6*edge.visits()/(edge.visits()+2.);
-                double cost=norm*(1+costs[v]*.055+risk[v]+learned[v]+historical);
+                double empirical=world==null?0:world.edgePenalty(point(u),MapOrientation.heading((float)(xx/norm),(float)(yy/norm)));
+                double cost=norm*Math.max(.8,1+costs[v]*.055+risk[v]+learned[v]+historical+empirical);
                 if(costs[v]>=78&&v!=to)cost+=12;
                 if(g[u]+cost<g[v]){g[v]=g[u]+cost;prev[v]=u;open.add(new Node(v,g[v]+d(p,end)/56,g[v]));}
             }

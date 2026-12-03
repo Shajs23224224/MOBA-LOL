@@ -46,7 +46,7 @@ class StrategyProbe {
         siege.set(2,new Control("ENEMY TURRET",470,205));
         var hit=siegePolicy.choose(null,siege,state(siege),2500);
         check(hit.arm().equals("macro/ASEDIAR") && hit.move().control().label().equals("ATTACK"));
-        var loss=List.of(new Control("DEFEAT",20,20));
+        var loss=List.of(new Control("DEFEAT",20,20),new Control("CONTINUAR",800,400));
         strat.boundary(loss,state(loss),5000);
         check(memory.entries.entrySet().stream().anyMatch(e->e.getKey().startsWith("macro/")&&e.getValue().value()<0));
         strat=new MatchStrategy(memory);strat.boundary(ready,s,10000);

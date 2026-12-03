@@ -194,7 +194,7 @@ public class AgentService extends AccessibilityService {
     private String lastObservation="";
     private android.widget.TextView badge;
     private void report(String message){
-        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES;
+        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
         status=message;lastObservation=message;
         if(badge!=null)badge.setText("Detener AION");
     }
@@ -240,7 +240,7 @@ public class AgentService extends AccessibilityService {
         saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
             .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
-        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
+        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         targetTracker.reset();mapTracker.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
@@ -341,6 +341,7 @@ public class AgentService extends AccessibilityService {
         if(MatchPolicy.inMatch(state.stage()) && now<missionUntil)controls.add(new MatchPolicy.Control("MISSION/"+mission,0,0));
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))missionUntil=0;
         learner.brain.memory.frame(state,controls);
+        learner.brain.world.frame(controls,state,now);
         explorer.observe(controls,state,now);
         strategy.boundary(controls,state,now);
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))learner.discovery.reset();

@@ -56,7 +56,7 @@ final class OnlinePolicy {
     OnlinePolicy(Memory memory){this.memory=memory;discovery=new SkillDiscovery(memory);tactics=new CombatTactics(memory);dyrroth=new DyrrothTactics(memory);towers=new TowerTactics(memory);dodge=new DodgeTactics(memory);siege=new SiegePlanner(memory);}
     void completed(Choice action,long now){
         discovery.completed(action,now);dyrroth.completed(action,now);towers.completed(action,now);dodge.completed(action,now);siege.completed(action,now);gate.completed(action,now);
-        brain.completed(action);tactics.completed(action,now);
+        brain.completed(action);brain.world.completed(action,now);tactics.completed(action,now);
         if(action.arm.equals("upgrade")||action.arm.equals("probe")||inMatch(action.before.stage)&&!AdaptiveBrain.supports(action)){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
