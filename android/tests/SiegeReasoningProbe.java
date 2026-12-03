@@ -25,6 +25,18 @@ final class SiegeReasoningProbe {
         var hunt=plan.plan(distant,s,tower,1400);
         check(hunt!=null&&hunt.move().dy()<-.9&&hunt.move().dx()<0,"distant exposed rival takes priority over tower");
         check(!TargetSafety.mayAttack(distant,s),"distant marker never authorizes attack");
+        var close=map(350,550,true);close.add(new Control("MAP_ENEMY_HERO",350,550));
+        var cs=OnlinePolicy.State.from(close,1000);var seeker=new SiegePlanner(mem);
+        tower.observe(close,cs,2000);seeker.observe(close,cs,2000);
+        var search=seeker.plan(close,cs,tower,2000);
+        check(search!=null&&seeker.searchingRival()&&Math.hypot(search.move().dx(),search.move().dy())>.9,"search in the vicinity of a coincident enemy marker");
+        check(!TargetSafety.mayAttack(close,cs),"no screen attack without enemy");
+        var laterSearch=seeker.plan(close,cs,tower,3500);
+        check(laterSearch!=null&&search.move().dx()*laterSearch.move().dx()+search.move().dy()*laterSearch.move().dy()<.85,"sweep changes heading when contact stays hidden");
+        var hints=map(200,700,true);hints.add(new Control("MAP_ENEMY_HERO_HINT",110,660));
+        var hs=OnlinePolicy.State.from(hints,1000);var scout=new SiegePlanner(mem);tower.observe(hints,hs,4000);scout.observe(hints,hs,4000);
+        var hintRoute=scout.plan(hints,hs,tower,4000);
+        check(hintRoute!=null&&scout.searchingRival()&&hintRoute.move().dx()<-.7,"partial enemy portrait prompts reconnaissance ahead of tower");
         var axis=MapOrientation.infer(f);check(axis!=null&&axis.x()>.6&&axis.y()<-.6,"core-to-core orientation");
         f=map(410,490,true);s=OnlinePolicy.State.from(f,1000);tower.observe(f,s,3000);plan.observe(f,s,3000);
         var wait=plan.plan(f,s,tower,3000);check(wait!=null&&plan.status().contains("oleada"),"waiting still patrols");

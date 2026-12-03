@@ -14,6 +14,8 @@ final class SiegePlanner {
     private record Trial(Control start,Control target,Control waypoint,int lane,int hp,long time,float dx,float dy){}
     private final List<Known> towers=new ArrayList<>();
     private final long[] blockedUntil=new long[3];
+    private final Map<String,Long> failedContacts=new HashMap<>();
+    private Control contactAnchor;private long contactSweepAt;private int contactSweep;
     private Control core,alliedCore,objective,waypoint,goal,confirmedSelf;
     private MapOrientation.Axis axis;
     private Trial trial;
@@ -34,7 +36,7 @@ final class SiegePlanner {
     private static String edgeKey(Control c,float dx,float dy){return "siege/v3/edge/"+cellKey(c)+"/"+MapOrientation.heading(dx,dy);}
     private double lateral(Control c){return axis==null?0:-(c.x()-axis.allyX())*axis.y()+(c.y()-axis.allyY())*axis.x();}
     private int lane(Control c){double v=lateral(c);return v<-185?0:v>185?2:1;}
-    private void reset(){towers.clear();Arrays.fill(blockedUntil,0);core=alliedCore=objective=waypoint=goal=confirmedSelf=null;axis=null;trial=null;coreSeen=planAt=started=waitSince=lastPosition=axisSeen=0;stalled=steps=recovery=0;objectiveLane=1;previousCover=planConfirmed=false;hp=-1;status="Buscando objetivo";}
+    private void reset(){towers.clear();failedContacts.clear();contactAnchor=null;contactSweepAt=0;contactSweep=0;Arrays.fill(blockedUntil,0);core=alliedCore=objective=waypoint=goal=confirmedSelf=null;axis=null;trial=null;coreSeen=planAt=started=waitSince=lastPosition=axisSeen=0;stalled=steps=recovery=0;objectiveLane=1;previousCover=planConfirmed=false;hp=-1;status="Buscando objetivo";}
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
         feedback=null;
         if(!inMatch(s.stage())){reset();return;}
@@ -72,7 +74,11 @@ final class SiegePlanner {
                     update(laneKey(trial.lane),r);
                     update(cellKey(trial.waypoint),r);
                     stalled=delta<6?stalled+1:0;
-                    if(stalled>=3){blockedUntil[trial.lane]=now+3000;objective=null;waypoint=null;stalled=0;}
+                    if(stalled>=3){
+                        if(trial.target.label().startsWith("MAP_ENEMY_HERO")){failedContacts.put(cellKey(trial.target),now+3500);contactAnchor=null;contactSweep++;}
+                        else blockedUntil[trial.lane]=now+3000;
+                        objective=null;waypoint=null;goal=null;stalled=0;
+                    }
                 }
                 trial=null;
             }
@@ -90,13 +96,14 @@ final class SiegePlanner {
     private Control huntRival(List<Control> controls,Control self,long now){
         Control nearest=null;
         double bestCost=Double.POSITIVE_INFINITY;
-        boolean hunting=objective!=null&&objective.label().equals("MAP_ENEMY_HERO");
+        boolean hunting=objective!=null&&objective.label().startsWith("MAP_ENEMY_HERO");
         for(Control marker:controls){
-            if(!marker.label().equals("MAP_ENEMY_HERO"))continue;
+            if(!marker.label().matches("MAP_ENEMY_HERO|MAP_ENEMY_HERO_HINT"))continue;
+            if(failedContacts.getOrDefault(cellKey(marker),0L)>now)continue;
             double distance=d(self,marker);
             if(core!=null&&d(core,marker)<120)continue;
             // Retain the current trail when similarly distant rivals trade places.
-            double cost=distance-(hunting&&d(objective,marker)<85?70:0);
+            double cost=distance+(marker.label().endsWith("_HINT")?180:0)-(hunting&&d(objective,marker)<85?70:0);
             if(cost>=bestCost)continue;
             boolean protectedByTower=towers.stream().anyMatch(t->now-t.seen<=10000&&d(t.marker,marker)<120);
             if(!protectedByTower){nearest=marker;bestCost=cost;}
@@ -126,7 +133,7 @@ final class SiegePlanner {
         }
         if(best!=null)return best;
         // A cropped red portrait is only a navigation hint, never combat authorization.
-        for(Control c:controls)if(c.label().equals("MAP_ENEMY_HERO_HINT")&&d(self,c)<300)return c;
+        // Hero hints are handled by huntRival, with the same tower and stall checks.
         if(core!=null)return core;
         // If the core glyph is occluded, move toward progressively deeper reconnaissance points.
         if(axis!=null){double p=Math.max(axis.length()*.48,Math.min(axis.length()*.90,axis.progress(self)+210));
@@ -191,7 +198,7 @@ final class SiegePlanner {
         }
         boolean cover=tower.safeCover();
         Control rival=tower.dangerous()?null:huntRival(controls,self,now);
-        if(rival!=null||objective!=null&&objective.label().equals("MAP_ENEMY_HERO")||objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
+        if(rival!=null||objective!=null&&objective.label().startsWith("MAP_ENEMY_HERO")||objective==null||!current(objective,now)&&now-planAt>900||previousCover!=cover||now-planAt>6500){
             Control next=rival!=null?rival:chooseObjective(controls,self,now);
             if(next==null)return null;
             if(objective==null||d(next,objective)>55||!next.label().equals(objective.label())){waypoint=null;goal=null;waitSince=0;}
@@ -225,7 +232,25 @@ final class SiegePlanner {
                     status="Avanzar por carril central hacia torre";
                 }else{target=bounded("MAP_STAGE",objective.x()+stage*dx/n,objective.y()+stage*dy/n);status="Avanzar por carril hacia torre";}
             }
-        }else {waitSince=0;status=objective.label().equals("MAP_ENEMY_CORE")?"Asedio del núcleo rojo":objective.label().equals("MAP_ENEMY_HERO")?"Intercepción en carril":objective.label().equals("MAP_FRONTIER")?"Reconocer avance hacia núcleo":"Asedio con cobertura";}
+        }else {waitSince=0;status=objective.label().equals("MAP_ENEMY_CORE")?"Asedio del núcleo rojo":objective.label().startsWith("MAP_ENEMY_HERO")?"Cazar rival del minimapa":objective.label().equals("MAP_FRONTIER")?"Reconocer avance hacia núcleo":"Asedio con cobertura";
+            // Arriving at a minimap portrait does not establish visual contact. Search nearby
+            // lanes rather than returning a zero vector or standing at the stale marker.
+            if(objective.label().startsWith("MAP_ENEMY_HERO")&&distance<65){
+                if(contactAnchor==null||d(contactAnchor,objective)>55){contactAnchor=objective;contactSweepAt=now;contactSweep=0;waypoint=null;}
+                if(now-contactSweepAt>=1400){contactSweep++;contactSweepAt=now;waypoint=null;}
+                double best=-1e9;Control sweep=null;
+                for(int i=0;i<8;i++){
+                    double a=(i+contactSweep*3)*Math.PI/4;
+                    Control candidate=bounded("MAP_SEARCH",contactAnchor.x()+95*Math.cos(a),contactAnchor.y()+95*Math.sin(a));
+                    double n=d(self,candidate);if(n<35)continue;
+                    double x=(candidate.x()-self.x())/n,y=(candidate.y()-self.y())/n;
+                    if(!tower.safeDirection(x,y,false))continue;
+                    var v=memory.read(cellKey(candidate));double q=-i*8+24/Math.sqrt(1+v.visits())+14*v.value();
+                    if(q>best){best=q;sweep=candidate;}
+                }
+                if(sweep!=null){target=sweep;status="Buscar rival alrededor del último contacto";}
+            }else contactAnchor=null;
+        }
         target=bounded(target.label(),target.x(),target.y());
         if(waypoint==null||goal==null||d(goal,target)>55||d(self,waypoint)<35||stalled>=2)waypoint=route(controls,self,target,cover);
         goal=target;
@@ -234,6 +259,7 @@ final class SiegePlanner {
         if(Math.hypot(x,y)<12)return null;
         return walk(stick,s,x,y,480);
     }
+    boolean searchingRival(){return objective!=null&&objective.label().startsWith("MAP_ENEMY_HERO");}
     OnlinePolicy.Choice farm(List<Control> controls,OnlinePolicy.State s,TowerTactics tower,long now){
         if(s.enemy()!=null||s.player()==null||tower.dangerous())return null;
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");

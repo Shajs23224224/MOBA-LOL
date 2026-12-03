@@ -425,7 +425,8 @@ public class AgentService extends AccessibilityService {
             }
         }
         // The Dyrroth planner already evaluates predictive combat candidates. Avoid a duplicate search.
-        OnlinePolicy.Choice micro=learner.dyrroth.active()&&state.enemy()!=null&&!learner.tactics.retreat(now)?
+        OnlinePolicy.Choice micro=state.enemy()==null&&baseline==null&&!learner.tactics.retreat(now)?null:
+            learner.dyrroth.active()&&state.enemy()!=null&&!learner.tactics.retreat(now)?
             learner.tactics.engage(null,controls,state,now):learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
         OnlinePolicy.Choice choice=balance.choose(micro,macro,controls,state,learner.tactics,explorer,now);
@@ -467,11 +468,14 @@ public class AgentService extends AccessibilityService {
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
         if(state.enemy()==null&&!learner.tactics.retreat(now)){
             var farm=learner.tactics.timing.ready("attack",now)?learner.siege.farm(controls,state,learner.towers,now):null;
-            if(farm!=null)choice=farm;
-            else if(SiegePlanner.supersedes(choice)){
+            if(SiegePlanner.supersedes(choice)){
                 var route=learner.siege.plan(controls,state,learner.towers,now);
-                if(route!=null)choice=route;
-            }
+                // A recent opponent on the map has priority over repeatedly farming,
+                // and a sighting refreshes before any ordinary lane objective.
+                if(route!=null&&learner.siege.searchingRival())choice=route;
+                else if(farm!=null)choice=farm;
+                else if(route!=null)choice=route;
+            }else if(farm!=null&&choice==null)choice=farm;
         }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state)){
             choice=state.enemy()==null?learner.siege.plan(controls,state,learner.towers,now):null;
@@ -495,8 +499,9 @@ public class AgentService extends AccessibilityService {
         // A late OCR/model result must not dispatch an offensive touch against a stale frame.
         if(choice!=null&&TargetSafety.offensive(choice)&&now-lastCapture>=650)choice=null;
         if(choice==null&&state.enemy()==null&&!learner.tactics.retreat(now)){
-            choice=learner.siege.plan(controls,state,learner.towers,now);
-            if(choice==null)choice=explorer.plan(controls,state,now);
+            // First try the independent scout if the main route was rejected by terrain.
+            choice=explorer.plan(controls,state,now);
+            if(choice==null)choice=learner.siege.plan(controls,state,learner.towers,now);
             choice=navigation.steer(choice,controls,state,learner.towers);
             choice=learner.towers.guard(choice,controls,state,now);
             if(choice!=null&&(TargetSafety.offensive(choice)||!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false)))choice=null;

@@ -66,7 +66,7 @@ final class Navigation {
         var axis=MapOrientation.infer(controls);
         double[] inside=inward(get(controls,"MAP_SELF","MAP_SELF_HINT"));
         Control best=null;double score=-Double.MAX_VALUE;
-        for(Control c:controls)if(c.label().startsWith("PATH/")&&c.barWidth()>=5){
+        for(Control c:controls)if(c.label().startsWith("PATH/")&&c.barWidth()>=-35){
             float x=c.x()/1000f,y=c.y()/1000f;
             if(Math.hypot(x,y)<.8||tower!=null&&!tower.safeDirection(x,y,false))continue;
             int k=MapOrientation.heading(x,y);
@@ -79,7 +79,7 @@ final class Navigation {
         }
         if(best==null)return null;
         lastHeadingX=best.x()/1000f;lastHeadingY=best.y()/1000f;haveHeading=true;
-        return new OnlinePolicy.Choice(new Move("Explorar corredor transitable",stick,lastHeadingX,lastHeadingY,460),"nav/recover",state);
+        return new OnlinePolicy.Choice(new Move(best.barWidth()>=5?"Explorar corredor transitable":"Sondear terreno incierto",stick,lastHeadingX,lastHeadingY,best.barWidth()>=5?460:220),"nav/recover",state);
     }
     static List<Control> terrain(int[] rgb,int w,int h,int px,int py){
         var out=new ArrayList<Control>();
