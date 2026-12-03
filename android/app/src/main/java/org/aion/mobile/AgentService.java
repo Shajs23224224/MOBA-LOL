@@ -44,6 +44,28 @@ public class AgentService extends AccessibilityService {
     private YoloRuntime yolo;
     private int yoloSession=-1;
     private volatile boolean yoloFailed;
+    private VisualLearning visualLearning;
+    private android.util.AtomicFile visualFile;
+    private int visualSession=-1, savedVisualSamples,savedVisualAttempts;
+    private void openVisual(String pkg,int session){
+        if(visualSession==session)return;
+        saveVisual();
+        visualSession=session;
+        visualFile=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_visual_"+pkg+".bin"));
+        OnlineVision model=new OnlineVision();
+        try{if(visualFile.getBaseFile().length()<=300_000)model=OnlineVision.restore(visualFile.readFully());}catch(java.io.IOException ignored){}
+        visualLearning=new VisualLearning(model);savedVisualSamples=model.samples();savedVisualAttempts=model.attempts();
+    }
+    private void saveVisual(){
+        if(visualLearning==null||visualFile==null||(visualLearning.model().samples()==savedVisualSamples&&visualLearning.model().attempts()==savedVisualAttempts))return;
+        java.io.FileOutputStream stream=null;
+        try{byte[] bytes=visualLearning.model().snapshot();stream=visualFile.startWrite();stream.write(bytes);visualFile.finishWrite(stream);savedVisualSamples=visualLearning.model().samples();savedVisualAttempts=visualLearning.model().attempts();}
+        catch(java.io.IOException e){if(stream!=null)visualFile.failWrite(stream);}
+    }
+    private void endVisual(){
+        saveVisual();visualLearning=null;visualFile=null;visualSession=-1;
+        if(yolo!=null){yolo.close();yolo=null;}yoloSession=-1;
+    }
     private void scanObjects(Bitmap screen){
         long now=SystemClock.uptimeMillis();
         if(scanning||now-lastObjects<1100)return;
@@ -70,28 +92,45 @@ public class AgentService extends AccessibilityService {
         if(now-textAt<1800)controls.addAll(ScreenSemantics.interpret(textLines,copy.getWidth(),copy.getHeight()));
         if(now-objectsAt<1500)controls.addAll(objectSignals);
         java.io.File file=new java.io.File(getFilesDir(),YoloRuntime.FILE);
-        if(!file.isFile()||yoloFailed||now-lastYolo<800){copy.recycle();decide(controls);return;}
-        lastYolo=now;
+        if(now-lastYolo<800){copy.recycle();decide(controls);return;}
+        lastYolo=now;final String pkg=target;final boolean runYolo=file.isFile()&&!yoloFailed;
+        final List<MatchPolicy.Control> raw=new ArrayList<>(controls);
         vision.execute(()->{
             List<YoloDecoder.Detection> detections=Collections.emptyList();
-            String diagnostic;
+            List<MatchPolicy.Control> signals=Collections.emptyList();
+            String diagnostic=runYolo?"YOLO pendiente":"YOLO sin pesos activos";
+            boolean failure=false;
             long start=SystemClock.uptimeMillis();
             try{
-                if(yoloSession!=session){
-                    if(yolo!=null)yolo.close();yolo=null;yoloSession=session;
-                    yolo=YoloRuntime.open(new java.io.FileInputStream(file));
+                if(runYolo)try{
+                    if(yoloSession!=session){
+                        if(yolo!=null)yolo.close();yolo=null;yoloSession=session;
+                        yolo=YoloRuntime.open(new java.io.FileInputStream(file));
+                    }
+                    detections=yolo.detect(copy);
+                    diagnostic="YOLO activo · "+detections.size()+" detecciones";
+                }catch(Exception|LinkageError|OutOfMemoryError error){
+                    diagnostic="YOLO no disponible: "+error.getClass().getSimpleName();failure=true;
+                    if(yolo!=null){yolo.close();yolo=null;}
                 }
-                detections=yolo.detect(copy);
-                diagnostic="YOLO activo · "+detections.size()+" detecciones · "+(SystemClock.uptimeMillis()-start)+" ms";
-            }catch(Exception|LinkageError|OutOfMemoryError error){
-                diagnostic="YOLO no disponible: "+error.getClass().getSimpleName();
-                if(yolo!=null){yolo.close();yolo=null;}
+                openVisual(pkg,session);
+                signals=visualLearning.observe(copy,raw,detections,now);
+                OnlineVision model=visualLearning.model();
+                if(model.samples()-savedVisualSamples>=8||model.attempts()!=savedVisualAttempts)saveVisual();
+                diagnostic+=" · Aprendizaje visual: "+model.samples()+" ejemplos, "+model.accepted()+"/"+model.attempts()+" mejoras, "+model.validationSize()+" validación";
+                if(model.ready())diagnostic+=" · concordancia "+Math.round(model.metrics().balanced()*100)+"%";
+            }catch(RuntimeException|OutOfMemoryError error){
+                diagnostic+=" · aprendizaje pausado: "+error.getClass().getSimpleName();
             }finally{copy.recycle();}
-            final var result=detections;final String note=diagnostic;
+            final var result=detections;final var learned=signals;
+            final String note=diagnostic+" · "+(SystemClock.uptimeMillis()-start)+" ms";
+            final boolean failed=failure;
             ui.post(()->{
                 if(session!=generation)return;
-                visionStatus=note;yoloFailed=note.startsWith("YOLO no disponible");
-                VisualFusion.fuse(controls,result,getResources().getDisplayMetrics().widthPixels);
+                visionStatus=note;if(failed)yoloFailed=true;
+                int w=getResources().getDisplayMetrics().widthPixels;
+                VisualFusion.fuse(controls,result,w);
+                VisualLearning.apply(controls,learned,w);
                 decide(controls);
             });
         });
@@ -189,7 +228,7 @@ public class AgentService extends AccessibilityService {
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
         strategy=new MatchStrategy(memory);navigation=new Navigation();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
-        visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + detector genérico · YOLO sin modelo importado";
+        visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
@@ -202,11 +241,11 @@ public class AgentService extends AccessibilityService {
             catch(java.io.IOException error){if(stream!=null)file.failWrite(stream);}
         });
     }
-    void stop(String reason){ generation++;releaseStick();saveBrain(); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
+    void stop(String reason){ generation++;releaseStick();saveBrain();vision.execute(this::endVisual); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
-    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();if(objects!=null)objects.close();vision.execute(()->{if(yolo!=null)yolo.close();});vision.shutdown();disk.shutdown();super.onDestroy();}
+    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();if(objects!=null)objects.close();vision.shutdown();disk.shutdown();super.onDestroy();}
     private void later(long ms){ui.removeCallbacks(tick);ui.postDelayed(tick,ms);}
     private boolean matches(AccessibilityNodeInfo n){return n!=null && target.contentEquals(n.getPackageName()==null?"":n.getPackageName());}
     private boolean focused(){
