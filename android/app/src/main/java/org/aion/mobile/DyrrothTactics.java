@@ -105,6 +105,11 @@ final class DyrrothTactics {
         return age>=60000||dark[i]&&streak[i]>=2&&age>=(i==3?8000:1800)
             ||!dark[i]&&streak[i]>=2&&age>=(i==3?28000:6000);
     }
+    boolean mobilityReady(long now){return active&&phase==0&&firstDash==null&&ready(2,now);}
+    OnlinePolicy.Choice mobility(OnlinePolicy.State s,long now,float x,float y,String arm,String name){
+        if(!mobilityReady(now))return null;Control b=buttons[2];
+        return new OnlinePolicy.Choice(new Move(name,new Control("SKILL 2",b.x(),b.y(),b.barWidth()),x,y,140),arm,s);
+    }
     private String context(OnlinePolicy.State s,long now){
         int distance=s.distance()<.07?0:s.distance()<.13?1:2;
         int enemyHp=peakEnemy>=8&&s.enemy().barWidth()>0?clamp(3*s.enemy().barWidth()/peakEnemy,0,3):3;
@@ -157,7 +162,12 @@ final class DyrrothTactics {
         return cs.get(best);
     }
     void completed(OnlinePolicy.Choice c,long now){
-        if(!active||c.before().enemy()==null||c.before().player()==null)return;
+        if(!active||c.before().player()==null)return;
+        // A mobility cast has a real shared S2 cooldown even without an enemy.
+        if(c.arm().equals("skill2dodge")||c.arm().equals("skill2travel")){
+            castAt[2]=now;dark[2]=false;effectSeen[2]=false;streak[2]=0;phase=0;firstDash=null;recastUntil=0;lastOffense=now;previous=c.arm();pending=null;return;
+        }
+        if(c.before().enemy()==null)return;
         int i=slot(c.arm());if(i==0&&!c.arm().equals("attack")&&!c.arm().startsWith("move"))return;
         String k=keys.get(c);if(k==null)k=context(c.before(),now)+c.arm()+"/other";
         Trial t=new Trial(c,k,now,hp,i>0?sig[i]:-1,c.before().distance(),phase);

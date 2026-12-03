@@ -16,5 +16,9 @@ final class MotorIntent {
         x=dx;y=dy;active=true;
         return new Command(x,y,Math.max(320,Math.min(620,duration)));
     }
+    Command reactive(float dx,float dy,int duration){
+        float len=(float)Math.hypot(dx,dy);if(len>1){dx/=len;dy/=len;}
+        x=dx;y=dy;active=true;return new Command(x,y,Math.max(120,Math.min(300,duration)));
+    }
     void reset(){active=false;x=y=0;}
 }

@@ -96,7 +96,7 @@ public class AgentService extends AccessibilityService {
         if(now-textAt<1800)controls.addAll(ScreenSemantics.interpret(textLines,copy.getWidth(),copy.getHeight()));
         if(now-objectsAt<1500)controls.addAll(objectSignals);
         java.io.File file=new java.io.File(getFilesDir(),YoloRuntime.FILE);
-        if(now-lastYolo<800){copy.recycle();decide(controls);return;}
+        if(learner.dodge.urgent()||now-lastYolo<800){copy.recycle();decide(controls);return;}
         lastYolo=now;final String pkg=target;final boolean runYolo=file.isFile()&&!yoloFailed;
         final List<MatchPolicy.Control> raw=new ArrayList<>(controls);
         vision.execute(()->{
@@ -321,6 +321,8 @@ public class AgentService extends AccessibilityService {
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
         learner.towers.observe(controls,state,now);
+        learner.gate.observe(controls,state,now);
+        learner.dodge.observe(controls,state,now);
         upgrades.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
@@ -344,6 +346,9 @@ public class AgentService extends AccessibilityService {
             report("Retorno en curso · observando pantalla");later(300);return;
         }
         recallWatchUntil=0;
+        // Emergency decisions precede combo planning; no curiosity or upgrades can override a dodge.
+        var evasion=learner.dodge.choose(controls,state,now,learner.dyrroth,learner.towers);
+        if(evasion!=null&&now-lastCapture<650&&learner.gate.permit(evasion,controls,state,now,learner.dyrroth.active(),evasion.arm().equals("skill2dodge"))){act(evasion);return;}
         MatchPolicy.Move baseline=policy.decide(controls,now);
         OnlinePolicy.Choice micro=learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
@@ -357,21 +362,30 @@ public class AgentService extends AccessibilityService {
             if(learner.dyrroth.casting(now)){releaseStick();report(learner.dyrroth.status()+" · ejecutando definitiva");later(260);return;}
             choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat);
         }
-        if(TargetSafety.skill(choice)&&(state.enemy()==null||state.player()==null))choice=null;
+        if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
         choice=learner.towers.guard(choice,controls,state,now);
-        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||learner.towers.dangerous()||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
+        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||learner.towers.dangerous()||learner.dodge.urgent()||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
         if(upgrade!=null)choice=upgrade;
         if(choice==null||!choice.arm().equals("tower/retreat"))choice=navigation.steer(choice,controls,state);
         // Recheck final steering: an obstacle detour must not send us into tower range.
         choice=learner.towers.guard(choice,controls,state,now);
+        if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now))){
+            choice=state.enemy()==null?explorer.plan(controls,state,now):null;
+            choice=learner.towers.guard(choice,controls,state,now);
+            if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false))choice=null;
+        }
+        var travel=learner.gate.travel(choice,controls,state,now,learner.dyrroth,learner.towers,learner.dodge.urgent()||learner.tactics.threatened(now));
+        if(travel!=null&&now-lastCapture<650&&learner.gate.permit(travel,controls,state,now,learner.dyrroth.active(),true)){act(travel);return;}
+        // A late OCR/model result must not dispatch an offensive touch against a stale frame.
+        if(choice!=null&&TargetSafety.offensive(choice)&&now-lastCapture>=650)choice=null;
         if(choice!=null){act(choice);return;}
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
         detected+=" · ataque "+(MatchPolicy.get(controls,"ATTACK")==null?"no":"sí");
         detected+=" · héroe enemigo "+(state.enemy()==null?"no":"sí")+" · minimapa "+(MatchPolicy.get(controls,"MAP_SELF")==null?"sin posición":"localizado");
         report(detected+" · "+controls.size()+" señales · "+learner.dyrroth.status());
-        releaseStick();later(250);
+        releaseStick();later(state.enemy()!=null||learner.dodge.urgent()?100:250);
     }
     @android.annotation.TargetApi(30)
     private void frame(List<MatchPolicy.Control> controls){
@@ -541,7 +555,8 @@ public class AgentService extends AccessibilityService {
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
         gestureFailures=0;if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);learner.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
-        later(m.name().equals("Regresar a base")?650:Math.max(0,(stick?340:380)-(now-lastCapture)));
+        boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
+        later(m.name().equals("Regresar a base")?650:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
         if(session==generation){held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null)learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(1600,350L*(1L<<Math.min(3,gestureFailures))));}
@@ -560,7 +575,8 @@ public class AgentService extends AccessibilityService {
         int holdMs=0;
         if(stick){
             if(held==null){originX=x;originY=y;endX=x;endY=y;motor.reset();}
-            MotorIntent.Command command=motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo"));
+            boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
+            MotorIntent.Command command=reactive?motor.reactive(m.dx(),m.dy(),m.duration()):motor.command(m.dx(),m.dy(),m.duration(),m.name().equals("Rodear obstáculo"));
             path.moveTo(endX,endY);
             endX=Math.max(1,Math.min(sw-2,originX+command.x()*radius));endY=Math.max(1,Math.min(sh-2,originY+command.y()*radius));
             path.lineTo(endX,endY);
@@ -568,7 +584,7 @@ public class AgentService extends AccessibilityService {
             if(compatibleGestures){
                 held=null;builder.addStroke(new GestureDescription.StrokeDescription(path,0,command.durationMs(),false));
             }else{
-                int slideMs=85;holdMs=command.durationMs()-slideMs;
+                int slideMs=reactive?45:85;holdMs=command.durationMs()-slideMs;
                 held=new GestureDescription.StrokeDescription(path,0,slideMs,true);builder.addStroke(held);
             }
         }else{
@@ -581,7 +597,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.dyrroth.status());
+        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){

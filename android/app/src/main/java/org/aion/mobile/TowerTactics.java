@@ -56,6 +56,12 @@ final class TowerTactics {
         }
         previousHp=hp;underFire=near&&now<pressureUntil;
     }
+    boolean safeDirection(double x,double y,boolean dash){
+        if(danger==null)return true;
+        double d=ratio(danger),dot=x*danger.dx+y*danger.dy;
+        if(d<.92&&!safeCover()||underFire)return dot<-.15;
+        return safeCover()||dot<=.15||d-(dash?.85:.28)*dot>=1.12;
+    }
     boolean dangerous(){return danger!=null&&ratio(danger)<1.30;}
     boolean safeCover(){return cover&&hp>=45&&!underFire;}
     String status(){return danger==null?"Sin torre detectada":underFire?"Daño cerca de torre · retirada":safeCover()?"Asedio con súbditos":"Perímetro de torre · vigilar";}
@@ -70,6 +76,7 @@ final class TowerTactics {
         if(danger==null||!inMatch(s.stage()))return choice;
         double d=ratio(danger);boolean protectedLane=safeCover();
         if((d<.92&&!protectedLane)||underFire||d<1.15&&hp>=0&&hp<30){
+            if(choice!=null&&(choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge"))&&safeDirection(choice.move().dx(),choice.move().dy(),dash(choice)))return choice;
             double x=-danger.dx,y=-danger.dy;
             // Coincident map points: use the nearest allied structure as a fallback exit.
             if(Math.hypot(x,y)<.01){Control self=get(controls,"MAP_SELF","MAP_SELF_HINT"),ally=null;

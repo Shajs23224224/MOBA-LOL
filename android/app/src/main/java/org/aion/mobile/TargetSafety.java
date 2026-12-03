@@ -33,7 +33,7 @@ final class TargetSafety {
     static boolean offensive(OnlinePolicy.Choice choice){
         if(choice==null)return false;
         String label=choice.move().control().label(),a=choice.arm();
-        return label.matches("ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK|HABILIDAD [123]|SKILL [123]|ULTIMATE|ULTRA")
+        return skill(choice)||label.matches("ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK|HABILIDAD [123]|SKILL [123]|ULTIMATE|ULTRA")
             ||a.startsWith("aim/")||a.startsWith("cast/")||a.equals("probe");
     }
 }
