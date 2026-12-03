@@ -28,6 +28,18 @@ public class AgentService extends AccessibilityService {
     private final TargetTracker targetTracker=new TargetTracker();
     private final CombatBalance balance=new CombatBalance();
     private int gestureFailures;private boolean compatibleGestures;
+    private final OperationWatchdog operations=new OperationWatchdog();
+    private long watch(String name,long timeout){
+        long id=operations.begin();int session=generation;
+        ui.postDelayed(()->{
+            if(session!=generation||!operations.finish(id)||target.isEmpty())return;
+            if(name.equals("gesto")){compatibleGestures=true;failedGesture(session);}
+            else {releaseStick();report("Recuperando ciclo: "+name+" sin respuesta");later(120);}
+        },timeout);
+        return id;
+    }
+    private boolean done(long id,int session){return session==generation&&operations.finish(id);}
+
     private Runnable saveTactical;
     private android.util.AtomicFile brainFile;
     private final java.util.concurrent.ExecutorService disk=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -97,7 +109,7 @@ public class AgentService extends AccessibilityService {
         });
     }
     private void processVision(Bitmap copy,List<MatchPolicy.Control> controls,int session){
-        scanObjects(copy);
+        try{scanObjects(copy);}catch(RuntimeException ignored){}
         long now=SystemClock.uptimeMillis();
         if(now-textAt<850)controls.addAll(ScreenSemantics.interpret(textLines,copy.getWidth(),copy.getHeight()));
         if(now-objectsAt<650)controls.addAll(objectSignals);
@@ -247,7 +259,7 @@ public class AgentService extends AccessibilityService {
             .putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();
         learner.forceCheckpoint=()->{if(saveTactical!=null)saveTactical.run();saveBrain();};
         learner.checkpoint=()->{if(learner.neuralUpdates%16==0){saveTactical.run();saveBrain();}};
-        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
+        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures="samsung".equalsIgnoreCase(Build.MANUFACTURER);balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         targetTracker.reset();mapTracker.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
@@ -262,7 +274,7 @@ public class AgentService extends AccessibilityService {
             catch(java.io.IOException error){if(stream!=null)file.failWrite(stream);}
         });
     }
-    void stop(String reason){ generation++;releaseStick();saveBrain();vision.execute(this::endVisual); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
+    void stop(String reason){ generation++;operations.cancel();releaseStick();saveBrain();vision.execute(this::endVisual); if(saveTactical!=null && learner!=null && learner.neuralUpdates>0)saveTactical.run();saveTactical=null; learner=null; target="";ui.removeCallbacks(tick);
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
@@ -309,7 +321,8 @@ public class AgentService extends AccessibilityService {
         int session=generation;
         if(learner!=null)learner.deferLearning=true;
         try{decideFrame(controls);}
-        finally{if(session==generation&&learner!=null)learner.flushLearning();}
+        catch(RuntimeException err){operations.cancel();releaseStick();report("Recuperando decisión: "+err.getClass().getSimpleName());later(120);}
+        finally{if(session==generation&&learner!=null)try{learner.flushLearning();}catch(RuntimeException err){report("Aprendizaje pausado: "+err.getClass().getSimpleName());}}
     }
     private void decideFrame(List<MatchPolicy.Control> controls){
         if(!focused()){stop("El cliente perdió el foco.");return;}
@@ -370,6 +383,7 @@ public class AgentService extends AccessibilityService {
             if(menu!=null){actLobby(menu);return;}
             report(lobby.status());later(300);return;
         }
+        if(state.player()==null&&MatchPolicy.get(controls,"ATTACK")==null){releaseStick();report("Esperando reaparición o HUD confirmado");later(250);return;}
         if(now<recallWatchUntil&&state.enemy()==null&&learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
             report("Retorno en curso · observando pantalla");later(300);return;
         }
@@ -399,7 +413,7 @@ public class AgentService extends AccessibilityService {
             if(choice==null&&learner.dyrroth.waiting(now)&&!learner.tactics.retreat(now)){
                 // A pending skill must not stop pursuit when the opponent leaves melee range.
                 if(state.enemy()!=null&&state.distance()>.15)choice=learner.tactics.engage(null,controls,state,now);
-                else {releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
+                else if(state.enemy()!=null){releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
             }
         }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
@@ -452,20 +466,24 @@ public class AgentService extends AccessibilityService {
     private void frame(List<MatchPolicy.Control> controls){
         final int session=generation;
         lastCapture=SystemClock.uptimeMillis();
-        takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
+        final long operation=watch("captura",1800);
+        try{takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){
-                if(session!=generation)return; releaseStick();learner.brain.memory.add(SessionMemory.Kind.ERROR,"capture",code);report("Captura no disponible; gesto detenido");later(500);
+                if(!done(operation,session))return; releaseStick();learner.brain.memory.add(SessionMemory.Kind.ERROR,"capture",code);report("Captura no disponible; gesto detenido");later(500);
             }
             public void onSuccess(ScreenshotResult result){
                 Bitmap copy;
                 try(HardwareBuffer buffer=result.getHardwareBuffer()){
-                    if(session!=generation || !focused()){if(session==generation)stop("Cliente fuera de foco.");return;}
+                    if(!done(operation,session))return;
+                    if(!focused()){stop("Cliente fuera de foco.");return;}
+                    long captured=result.getTimestamp(), now=SystemClock.uptimeMillis();if(captured>0&&captured<=now&&now-captured<3000)lastCapture=captured;
                     Bitmap raw=Bitmap.wrapHardwareBuffer(buffer,result.getColorSpace());
                     if(raw==null){releaseStick();later(500);return;}
                     try{copy=raw.copy(Bitmap.Config.ARGB_8888,false);}finally{raw.recycle();}
                 }
+                if(copy==null){releaseStick();later(120);return;}
                 frameWidth=copy.getWidth();frameHeight=copy.getHeight();
-                HudVision.add(copy,controls);
+                try{HudVision.add(copy,controls);}catch(RuntimeException err){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
                 if(SystemClock.uptimeMillis()-textAt<650){
                     for(ScreenSemantics.Line line:textLines){
                         String label=MatchPolicy.normalize(line.text());
@@ -478,16 +496,17 @@ public class AgentService extends AccessibilityService {
                 // Always OCR the lobby, even when accessibility has a partial button label.
                 // HUD false positives on hero portraits must not skip menu OCR.
                 if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null&&MatchPolicy.get(controls,"HUD/MODE_SELECTOR","HUD/LOBBY_BLUE")==null){
-                    readMission(copy);processVision(copy,controls,session);return;
+                    try{readMission(copy);}catch(RuntimeException ignored){}processVision(copy,controls,session);return;
                 }
                 readLobby(copy,controls,session);
             }
-        });
+        });}catch(RuntimeException err){if(done(operation,session)){releaseStick();later(200);}}
     }
     private void readLobby(Bitmap copy,List<MatchPolicy.Control> controls,int session){
         if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        final long operation=watch("OCR menú",2500);
         ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
-            if(session!=generation){copy.recycle();return;}
+            if(!done(operation,session)){copy.recycle();return;}
             if(task.isSuccessful()){
                 controls.removeIf(c->c.label().matches("VICTORIA|VICTORY|DERROTA|DEFEAT")||c.label().matches(".*(CLIC|CLICK|TAP|TOCA|TOQUE|PULSA|PULSE|TOUCH|PRESS|PRESIONA|PRESIONE).*(CONTINUAR|CONTINUE|PROSEGUIR).*"));
                 screenText=task.getResult().getText();
@@ -532,9 +551,10 @@ public class AgentService extends AccessibilityService {
             Bitmap high=Bitmap.createBitmap(pixels,cw,ch,Bitmap.Config.ARGB_8888);
             Bitmap enlarged=Bitmap.createScaledBitmap(high,Math.min(1280,cw*3),ch*3,true);
             high.recycle();if(crop!=copy)crop.recycle();
+            final long buttonOp=watch("OCR botón",2200);
             ocr.process(InputImage.fromBitmap(enlarged,0)).addOnCompleteListener(buttonTask->{
                 enlarged.recycle();
-                if(session!=generation){copy.recycle();return;}
+                if(!done(buttonOp,session)){copy.recycle();return;}
                 if(buttonTask.isSuccessful()){
                     for(Text.TextBlock block:buttonTask.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
                         String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z]+|[^A-Z]+$","");
@@ -550,8 +570,9 @@ public class AgentService extends AccessibilityService {
                         Bitmap modeCrop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
                         Bitmap big=Bitmap.createScaledBitmap(modeCrop,modeCrop.getWidth()*3,modeCrop.getHeight()*3,true);
                         if(modeCrop!=copy)modeCrop.recycle();copy.recycle();
+                        final long modeOp=watch("OCR modo",2200);
                         ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(modeTask->{
-                            big.recycle();if(session!=generation)return;
+                            big.recycle();if(!done(modeOp,session))return;
                             if(modeTask.isSuccessful())for(Text.TextBlock block:modeTask.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
                                 String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z]+|[^A-Z]+$","");
                                 Rect bounds=line.getBoundingBox();
@@ -574,9 +595,10 @@ public class AgentService extends AccessibilityService {
         Bitmap crop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
         Bitmap big=Bitmap.createScaledBitmap(crop,crop.getWidth()*3,crop.getHeight()*3,true);
         if(crop!=copy&&crop!=big)crop.recycle();
+        final long cardOp=watch("OCR tarjeta",2200);
         ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(task->{
             big.recycle();
-            if(session!=generation){copy.recycle();return;}
+            if(!done(cardOp,session)){copy.recycle();return;}
             if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
                 String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z]+|[^A-Z]+$","");
                 Rect bounds=line.getBoundingBox();
@@ -596,12 +618,13 @@ public class AgentService extends AccessibilityService {
         Path path=new Path();path.moveTo(move.control().x(),move.control().y());
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
         report(lobby.status());
+        final long operation=watch("gesto",move.duration()+1200L);
         try{
             if(!dispatchGesture(gesture,new GestureResultCallback(){
-                @Override public void onCompleted(GestureDescription g){if(session==generation){gestureFailures=0;lobby.completed(move,SystemClock.uptimeMillis());later(350);}}
-                @Override public void onCancelled(GestureDescription g){failedGesture(session);}
-            },ui))failedGesture(session);
-        }catch(RuntimeException err){failedGesture(session);}
+                @Override public void onCompleted(GestureDescription g){if(done(operation,session)){gestureFailures=0;lobby.completed(move,SystemClock.uptimeMillis());later(350);}}
+                @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
+            },ui)&&done(operation,session))failedGesture(session);
+        }catch(RuntimeException err){if(done(operation,session))failedGesture(session);}
     }
     private GestureDescription.StrokeDescription held;
     private float originX,originY,endX,endY;
@@ -615,12 +638,12 @@ public class AgentService extends AccessibilityService {
     private void finished(OnlinePolicy.Choice choice,int session,boolean stick){
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
-        gestureFailures=0;if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);learner.completed(choice,now);targetTracker.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
+        gestureFailures=0;try{if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);navigation.completed(m);learner.completed(choice,now);targetTracker.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);explorer.completed(choice);balance.completed(choice);}catch(RuntimeException err){report("Recuperando seguimiento: "+err.getClass().getSimpleName());}
         boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
         later(m.name().equals("Regresar a base")?650:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
-        if(session==generation){held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null){learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);learner.brain.performance.failed();}report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(1600,350L*(1L<<Math.min(3,gestureFailures))));}
+        if(session==generation){operations.cancel();held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null){learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);learner.brain.performance.failed();}report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(750,120L*(1L<<Math.min(3,gestureFailures))));}
     }
     private void act(OnlinePolicy.Choice choice){if(Build.VERSION.SDK_INT>=30&&TargetSafety.offensive(choice)&&SystemClock.uptimeMillis()-lastCapture>=650){releaseStick();later(40);return;}if(learner!=null&&MatchPolicy.inMatch(choice.before().stage()))learner.brain.performance.latency(SystemClock.uptimeMillis()-lastCapture);try{sendAction(choice);}catch(RuntimeException e){failedGesture(generation);}}
     private void sendAction(OnlinePolicy.Choice choice){
@@ -664,20 +687,22 @@ public class AgentService extends AccessibilityService {
         GestureDescription gesture=builder.build();
         report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;final OnlinePolicy.Choice executed=actual;
+        final long operation=watch("gesto",executed.move().duration()+1200L);
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
-                if(session!=generation)return;
-                if(!stick||remaining==0){finished(executed,session,stick);return;}
-                if(!focused()||held==null){stop("Cliente fuera de foco.");return;}
+                if(session!=generation||!operations.current(operation))return;
+                if(!stick||remaining==0){if(done(operation,session))finished(executed,session,stick);return;}
+                if(!focused()){stop("Cliente fuera de foco.");return;}
+                if(held==null){failedGesture(session);return;}
                 Path still=new Path();still.moveTo(endX,endY);
                 GestureDescription stay;try{var finalStroke=held.continueStroke(still,0,remaining,true);held=finalStroke;stay=new GestureDescription.Builder().addStroke(finalStroke).build();}catch(RuntimeException err){failedGesture(session);return;}
                 if(!dispatchGesture(stay,new GestureResultCallback(){
-                    @Override public void onCompleted(GestureDescription done){finished(executed,session,true);}
-                    @Override public void onCancelled(GestureDescription cancelled){failedGesture(session);}
+                    @Override public void onCompleted(GestureDescription g){if(done(operation,session))finished(executed,session,true);}
+                    @Override public void onCancelled(GestureDescription cancelled){if(done(operation,session))failedGesture(session);}
                 },ui))failedGesture(session);
             }
-            @Override public void onCancelled(GestureDescription g){failedGesture(session);}
+            @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
         },ui);
-        if(!sent)failedGesture(session);
+        if(!sent&&done(operation,session))failedGesture(session);
     }
 }

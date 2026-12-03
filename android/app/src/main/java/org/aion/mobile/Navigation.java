@@ -92,10 +92,13 @@ final class Navigation {
         if(!inMatch(state.stage()))return choice;
         Control map=get(controls,"MAP_SELF","MAP_SELF_HINT");
         double[] inward=inward(map);boolean emergency=choice!=null&&(choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack"));
+        Control core=get(controls,"MAP_ALLY_CORE"),hp=get(controls,"HUD/HP_PERCENT");
+        MapOrientation.Axis axis=MapOrientation.infer(controls);
+        boolean base=!emergency&&state.enemy()==null&&state.player()!=null&&map!=null&&core!=null&&hp!=null&&hp.barWidth()>=65&&axis!=null&&Math.hypot(map.x()-core.x(),map.y()-core.y())<175;
         boolean edge=!emergency&&state.enemy()==null&&Math.hypot(inward[0],inward[1])>.5;
-        if(choice==null&&edge){
+        if(choice==null&&(edge||base)){
             Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
-            if(stick!=null)choice=new OnlinePolicy.Choice(new Move("Salir del borde y buscar combate",stick,(float)inward[0],(float)inward[1],560),"nav/recover",state);
+            if(stick!=null)choice=new OnlinePolicy.Choice(new Move("Avanzar hacia el frente",stick,base?axis.x():(float)inward[0],base?axis.y():(float)inward[1],560),"nav/recover",state);
             else return null;
         }
         if(choice==null)return null;
@@ -106,7 +109,8 @@ final class Navigation {
         for(Control c:controls)if(c.label().startsWith("PATH/")){
             double x=c.x()/1000.,y=c.y()/1000.,heading=x*m.dx()+y*m.dy(),inside=x*inward[0]+y*inward[1];
             if(tower!=null&&!tower.safeDirection(x,y,false))continue;
-            if(edge&&inside<.30)continue; // explicitly leave the edge, not simply score it lower
+            if(edge&&inside<.30)continue;
+            if(base&&!avoiding&&x*axis.x()+y*axis.y()<.15)continue; // explicitly leave the edge, not simply score it lower
             if(!edge&&!avoiding&&!emergency&&heading<-.15&&(strategic||c.barWidth()<10))continue;
             double score=Math.max(-105,Math.min(65,c.barWidth()))*2.5+heading*(strategic?95:state.enemy()!=null?105:75);
             int k=MapOrientation.heading((float)x,(float)y);
@@ -115,6 +119,7 @@ final class Navigation {
             if(memory!=null&&map!=null){var e=memory.read(MapOrientation.terrainKey(map,k));if(e.visits()>0)score+=55*e.value()*Math.min(1,e.visits()/3.0);}
             if(world!=null&&map!=null&&!emergency)score-=12*world.edgePenalty(map,k);
             if(edge)score+=160*inside;
+            if(base)score+=190*(x*axis.x()+y*axis.y());
             if(haveHeading&&!avoiding&&!edge)score+=(strategic?10:18)*(x*lastHeadingX+y*lastHeadingY);
             if(avoiding)score+=35*side*(blockedX*y-blockedY*x)-100*(blockedX*x+blockedY*y);
             if(score>best){best=score;selected=c;}
@@ -125,8 +130,8 @@ final class Navigation {
             return choice;
         }
         lastHeadingX=selected.x()/1000f;lastHeadingY=selected.y()/1000f;haveHeading=true;
-        boolean recovery=edge||avoiding;
-        Move step=new Move(edge?"Salir del borde y buscar combate":avoiding?"Rodear obstáculo":m.name(),m.control(),lastHeadingX,lastHeadingY,recovery?Math.max(520,m.duration()):m.duration());
+        boolean recovery=edge||avoiding||base;
+        Move step=new Move(base&&!avoiding?"Salir de base hacia el frente":edge?"Salir del borde y buscar combate":avoiding?"Rodear obstáculo":m.name(),m.control(),lastHeadingX,lastHeadingY,recovery?Math.max(520,m.duration()):m.duration());
         return new OnlinePolicy.Choice(step,edge&&!emergency?"nav/recover":choice.arm(),state);
     }
 }

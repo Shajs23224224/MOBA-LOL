@@ -17,7 +17,7 @@ final class BattleVision {
     }
     private static boolean dark(int p){return ((p>>16)&255)<82&&((p>>8)&255)<82&&(p&255)<82;}
     private static boolean hud(int x,int y,int w,int h){
-        return (x<w*.20&&y<h*.36)||(x>w*.76&&y<h*.075)||(x<w*.30&&y>h*.57)||(x>w*.67&&y>h*.43)||y>h*.84;
+        return (x<w*.20&&y<h*.36)||(x>w*.30&&x<w*.73&&y<h*.13)||(x>w*.76&&y<h*.075)||(x<w*.30&&y>h*.57)||(x>w*.67&&y>h*.43)||y>h*.84;
     }
     // Short, partially depleted minion health tracks can lack a black outline
     // over the filled segment. Validate the empty track independently instead.
@@ -35,6 +35,16 @@ final class BattleVision {
     static List<Control> scan(int[] rgb,int w,int h,int sw,int sh){
         ArrayList<Control> out=new ArrayList<>();if(w<200||h<90||rgb.length!=w*h)return out;
         ArrayList<Bar> bars=new ArrayList<>();
+        // Kill announcements have two long red decorative rules, not world health bars.
+        int bannerTop=-1,bannerBottom=-1;
+        for(int y=(int)(h*.12);y<h*.32;y++){
+            int red=0;
+            for(int x=(int)(w*.32);x<w*.68;x++)if(color(rgb[y*w+x])==2)red++;
+            if(red>w*.115){
+                if(bannerTop<0)bannerTop=y;
+                else if(y-bannerTop>=h*.045&&y-bannerTop<=h*.13)bannerBottom=y;
+            }
+        }
         for(int y=Math.max(3,h/35);y<h*.84;y++){
             for(int x=2;x<w-2;){
                 int k=color(rgb[y*w+x]),start=x++;
@@ -78,6 +88,8 @@ final class BattleVision {
             // A thin or depleted red bar is hostile only with a bounded health track.
             if(!compact&&(b.bottom==b.top||b.width()<Math.max(8,w/100))&&both<Math.max(2,n*.65))continue;
             if(b.team==2){
+                if(bannerBottom>=0&&b.x()>w*.34&&b.x()<w*.67&&b.y()>=bannerTop-h*.025&&b.y()<=bannerBottom+h*.025)continue;
+                if(!compact&&b.width()<w*.014&&both<Math.max(2,n*.80))continue;
                 boolean resource=player!=null&&b.y()>player.y()&&b.y()-player.y()<h*.034&&
                     (Math.abs(b.left-player.left)<w*.015||Math.min(b.right,player.right)-Math.max(b.left,player.left)>=b.width()*.55);
                 for(Bar a:bars)if(a.team!=2&&b.y()>a.y()&&b.y()-a.y()<Math.max(5,h*.035)&&Math.abs(b.x()-a.x())<Math.max(5,a.width()*.22)&&b.width()>=a.width()*.65&&b.width()<=a.width()*1.55){
@@ -86,9 +98,15 @@ final class BattleVision {
                 // Red armor beneath the own health bar is not an enemy HUD.
                 // When a real foe overlaps our model require a bordered track,
                 // rather than accepting a weak dark background alone.
-                boolean body=player!=null&&b.y()-player.y()>h*.035&&b.y()-player.y()<h*.145
-                    &&Math.abs(b.x()-player.x())<w*.038;
-                if(body&&!compact&&both<Math.max(3,n*.75))continue;
+                boolean body=player!=null&&b.y()-player.y()>h*.035&&b.y()-player.y()<h*.22
+                    &&Math.abs(b.x()-player.x())<w*.057;
+                if(body){
+                    // Avatar clothing has uneven borders; in the overlapping body region
+                    // demand a thin, contiguous bar with a dark frame on both edges.
+                    int solid=0;
+                    for(int x=b.left;x<=b.right;x++)if(color(rgb[b.y()*w+x])==2)solid++;
+                    if(!compact&&(both<Math.max(3,n*.85)||solid<b.width()*.90||b.bottom-b.top>3))continue;
+                }
             }
             out.add(new Control(compact?"ENEMY MINION":b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));
             if(b.team==2&&!compact){
