@@ -388,7 +388,7 @@ public class AgentService extends AccessibilityService {
                 HudVision.add(copy,controls);
                 // Always OCR the lobby, even when accessibility has a partial button label.
                 // HUD false positives on hero portraits must not skip menu OCR.
-                if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null){
+                if(lobby.inPlay()&&lobby.gameplay(controls)&&MatchPolicy.get(controls,"HUD/LOBBY_GOLD")==null&&MatchPolicy.get(controls,"HUD/MODE_SELECTOR")==null){
                     readMission(copy);processVision(copy,controls,session);return;
                 }
                 readLobby(copy,controls,session);
@@ -419,6 +419,10 @@ public class AgentService extends AccessibilityService {
                 var portrait=LobbyVision.portrait(pix,dw,dh,w,h,hero);
                 if(portrait.label().startsWith("HUD/"))controls.add(portrait);
                 if(small!=copy)small.recycle();
+            }
+            if(MatchPolicy.get(controls,"HUD/MODE_SELECTOR")!=null){
+                // Full-screen OCR often misses the blue card or reads its accented letters incorrectly.
+                readModeCard(copy,controls,session,0);return;
             }
             if(gold==null){copy.recycle();decide(controls);return;}
             // OCR the actual detected button in high contrast, cropping away the surrounding art.
@@ -467,6 +471,31 @@ public class AgentService extends AccessibilityService {
                 }
                 copy.recycle();decide(controls);
             });
+        });
+    }
+    private void readModeCard(Bitmap copy,List<MatchPolicy.Control> controls,int session,int index){
+        if(session!=generation){copy.recycle();return;}
+        if(index>=2){copy.recycle();decide(controls);return;}
+        int w=copy.getWidth(),h=copy.getHeight();
+        int l=(int)(w*.54),r=(int)(w*.79);
+        int t=(int)(h*(index==0?.55:.905)),b=(int)(h*(index==0?.635:.99));
+        Bitmap crop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
+        Bitmap big=Bitmap.createScaledBitmap(crop,crop.getWidth()*3,crop.getHeight()*3,true);
+        if(crop!=copy&&crop!=big)crop.recycle();
+        ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(task->{
+            big.recycle();
+            if(session!=generation){copy.recycle();return;}
+            if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
+                String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z]+|[^A-Z]+$","");
+                Rect bounds=line.getBoundingBox();
+                if(bounds!=null&&!label.isEmpty()){
+                    int x=l+bounds.centerX()/3,y=t+bounds.centerY()/3;
+                    // Replace nearby full-screen OCR duplicates with the localized reading.
+                    controls.removeIf(c->c.label().equals(label)&&Math.hypot(c.x()-x,c.y()-y)<w*.06);
+                    controls.add(new MatchPolicy.Control(label,x,y));
+                }
+            }
+            readModeCard(copy,controls,session,index+1);
         });
     }
     private void actLobby(MatchPolicy.Move move){

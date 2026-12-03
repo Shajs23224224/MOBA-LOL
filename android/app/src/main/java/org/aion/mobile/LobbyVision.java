@@ -9,8 +9,27 @@ final class LobbyVision {
         int r=p>>16&255,g=p>>8&255,b=p&255;
         return r>=165&&g>=115&&r>=g*.96&&r-b>=40&&g-b>=20;
     }
+    // Require the stacked warm and blue cards, not just one golden button.
+    static boolean modeSelector(int[] px,int w,int h){
+        if(w<200||h<90||px.length!=w*h)return false;
+        return palette(px,w,h,.60,.75,.10,.35,true)>.50
+            &&palette(px,w,h,.60,.75,.38,.53,true)>.70
+            &&palette(px,w,h,.60,.75,.56,.62,true)>.38
+            &&palette(px,w,h,.60,.75,.65,.85,false)>.50
+            &&palette(px,w,h,.60,.75,.90,.98,false)>.65;
+    }
+    private static double palette(int[] px,int w,int h,double l,double r,double t,double b,boolean warm){
+        int hit=0,total=0;
+        for(int y=(int)(h*t);y<(int)(h*b);y++)for(int x=(int)(w*l);x<(int)(w*r);x++){
+            int p=px[y*w+x],red=p>>16&255,g=p>>8&255,blue=p&255;
+            if(warm?red>g*1.04&&g>blue*1.35&&red>105:blue>red*1.3&&g>red*1.1&&blue>60)hit++;
+            total++;
+        }
+        return total==0?0:(double)hit/total;
+    }
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
+        if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));
         boolean[] used=new boolean[px.length];int[] q=new int[px.length];
         for(int y=(int)(h*.70);y<h-1;y++)for(int x=1;x<w-1;x++){
             int at=y*w+x;if(used[at]||!gold(px[at]))continue;

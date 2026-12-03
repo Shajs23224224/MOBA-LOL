@@ -8,7 +8,7 @@ import static org.aion.mobile.MatchPolicy.*;
  */
 final class LobbyPolicy {
     enum Mode {
-        CLASSIC("Clásico","CLASICO","CLASSIC","MODO CLASICO","CLASSIC MODE"),
+        CLASSIC("Clásico","CLASICO","CLASICA","CLASSIC","MODO CLASICO","MODO CLASICA","CLASSIC MODE"),
         RANKED("Clasificatoria","CLASIFICATORIA","CLASIFICADO","RANKED","RANKED MATCH","MODO CLASIFICATORIA","RANK"),
         BRAWL("Pelea / Brawl","PELEA","BRAWL","MODO PELEA"),
         AI("VS IA","VS IA","VS AI","VS. IA","VS. AI","VS A.I.","VS INTELIGENCIA ARTIFICIAL","CONTRA IA","AI TRAINING"),
@@ -77,8 +77,14 @@ final class LobbyPolicy {
         return has(c,FOUND)||has(c,ACCEPT_MATCH)||words(c,"VEZ EN LA BATALLA","DESCARGAR RECURSOS ADICIONALES","DESCARGAS CONTINUAR")
             ||c.stream().anyMatch(x->x.label().matches("^[0-9]{1,2}\\s*/\\s*10$"));
     }
+    static boolean selector(List<Control> c){
+        if(has(c,"HUD/MODE_SELECTOR"))return true;
+        if(home(c)||draft(c)||acceptance(c)||has(c,START)||loading(c)||result(c))return false;
+        int modes=0;for(Mode m:Mode.values())if(has(c,m.labels))modes++;
+        return modes>=2||modes>=1&&words(c,"CARA A CARA","VISION GENERAL DEL CAMPO","TUTORIAL");
+    }
     static boolean strongMenu(List<Control> c){
-        return acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)
+        return selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
     boolean gameplay(List<Control> c){
@@ -132,10 +138,11 @@ final class LobbyPolicy {
     Move plan(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
+        boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);
         boolean room=has(c,START)||words(c,"CLASIFICATORIA FLEXIBLE","NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","JUEGA 2 PARTIDA");
         if(isResult){finished=true;phase=Phase.RESULTS;played=false;}
         // Continue every post-match stage, not merely the first victory/defeat screen.
-        if(finished&&!isHome&&!room&&!isAccept&&!isDraft){
+        if(finished&&!isHome&&!room&&!isAccept&&!isDraft&&!isSelector){
             if(!repeat)return waitFor("Partida terminada · repetición desactivada");
             Control back=unique(c,w,h,EXIT);
             if(back==null&&isResult)back=gold(c,w,h,.67,.99,.79,.99);
@@ -144,7 +151,7 @@ final class LobbyPolicy {
             if(modeVerified&&replay!=null)return propose("Repetir modo confirmado",replay,now,w);
             return waitFor("Resultados · esperando Continuar");
         }
-        if(finished&&(isHome||room)){finished=played=false;phase=isHome?Phase.HOME:Phase.ROOM;queuedAt=-100000;}
+        if(finished&&(isHome||room||isSelector)){finished=played=false;phase=isHome?Phase.HOME:Phase.ROOM;queuedAt=-100000;}
         if(isLoad){phase=Phase.LOADING;played=false;return waitFor("Cargando partida · sin gestos");}
         if(played&&!strongMenu(c))return waitFor("Esperando HUD de partida");
         if(played&&strongMenu(c))played=false;
@@ -202,6 +209,13 @@ final class LobbyPolicy {
                 if(filter!=null)return propose("Filtrar combatientes",filter,now,w);
             }
             return waitFor("Dyrroth no visible o no disponible · no se elige otro héroe");
+        }
+        if(isSelector){
+            phase=Phase.HOME;queuedAt=-100000;
+            // The selector offers modes, so only a confirmed label for the configured mode is actionable.
+            Control chosen=region(c,w,h,.40,.99,.25,.99,mode.labels);
+            if(chosen==null&& !has(c,"HUD/MODE_SELECTOR"))chosen=unique(c,w,h,mode.labels);
+            return propose("Elegir "+mode.title,chosen,now,w);
         }
         if(isHome){phase=Phase.HOME;queuedAt=-100000;}
         else if((phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.DRAFT)&&!room)return waitFor("Preparación/carga · esperando HUD real");
