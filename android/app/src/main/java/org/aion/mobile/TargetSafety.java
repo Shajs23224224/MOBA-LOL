@@ -8,7 +8,7 @@ final class TargetSafety {
     static boolean ally(String label){return !context(label)&&label.matches(".*(ALLY|ALLIED|ALIAD|AMIG|FRIENDLY|OWN TOWER|OWN TURRET).*");}
     static boolean explicitEnemy(String label){return !context(label)&&!ally(label)&&label.matches(".*(ENEMY|ENEMIG|HOSTILE).*");}
     static boolean turret(String label){return label.matches(".*(TORRE|TOWER|TURRET|NEXUS|NEXO|STRUCTURE).*");}
-    static boolean near(Control a,Control b,int width){return Math.hypot(a.x()-b.x(),a.y()-b.y())<width*.045;}
+    static boolean near(Control a,Control b,int width){return Math.abs(a.x()-b.x())<width*.025&&Math.abs(a.y()-b.y())<width*.017;}
     static boolean visibleHostile(Control c,List<Control> controls,int width){
         if(c==null||c.label().startsWith("MAP_")||!explicitEnemy(c.label()))return false;
         for(Control a:controls)if(!a.label().startsWith("MAP_")&&ally(a.label())&&near(a,c,width))return false;

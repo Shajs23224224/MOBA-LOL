@@ -7,6 +7,7 @@ final class CombatTactics {
     private final OnlinePolicy.Memory memory;
     private int peakHealth,lastHealth=-1,hostiles,allies;
     private long pressureUntil,lastAttack=-10000;
+    private boolean measured;private int confirmedHp=-1,lowFrames;
     private String lastOffense="",chainPrefix="";private Control lastEnemy;
     private Control locked;
     private final Map<String,Long> used=new HashMap<>();
@@ -14,13 +15,21 @@ final class CombatTactics {
     private double dist(Control a,Control b,int w){return Math.hypot(a.x()-b.x(),a.y()-b.y())/w;}
     private boolean hero(Control c){return c.label().matches("ENEMY|ENEMIGO|ENEMY HERO|HEROE ENEMIGO");}
     void track(List<Control> controls,int width,long now){
-        if(!inMatch(stage(controls))){peakHealth=0;lastHealth=-1;locked=null;pressureUntil=0;used.clear();lastOffense="";lastEnemy=null;chainPrefix="";return;}
-        Control player=get(controls,"PLAYER","JUGADOR");if(player==null)return;
-        int hp=player.barWidth();if(hp>0){
-            peakHealth=Math.max(peakHealth,hp);
-            if(lastHealth>0&&lastHealth-hp>=3)pressureUntil=now+1800;
-            lastHealth=hp;
+        if(!inMatch(stage(controls))){peakHealth=0;lastHealth=-1;locked=null;pressureUntil=0;measured=false;confirmedHp=-1;lowFrames=0;lastAttack=-10000;used.clear();lastOffense="";lastEnemy=null;chainPrefix="";return;}
+        Control health=get(controls,"HUD/HP_PERCENT"),unknown=get(controls,"HUD/HP_UNKNOWN");
+        measured=health!=null||unknown!=null;
+        Control player=get(controls,"PLAYER","JUGADOR");
+        if(measured){
+            int hp=health==null?-1:health.barWidth();
+            if(hp>=0&&confirmedHp>=0&&confirmedHp-hp>=7)pressureUntil=now+1500;
+            confirmedHp=hp;
+            lowFrames=hp>=0&&hp<=30?lowFrames+1:0;
+            // Raw filled-pixel width is not a health percentage.
+            peakHealth=0;lastHealth=-1;
+        }else if(player!=null){
+            int hp=player.barWidth();if(hp>0){peakHealth=Math.max(peakHealth,hp);if(lastHealth>0&&lastHealth-hp>=3)pressureUntil=now+1800;lastHealth=hp;}
         }
+        if(player==null){hostiles=allies=0;locked=null;return;}
         hostiles=allies=0;
         for(Control c:controls){
             if(hero(c)&&TargetSafety.visibleHostile(c,controls,width)&&dist(c,player,width)<.22)hostiles++;
@@ -37,7 +46,7 @@ final class CombatTactics {
         if(best!=null){controls.remove(best);controls.add(0,best);}
     }
     boolean threatened(long now){return now<pressureUntil||hostiles>=2&&hostiles>allies+1;}
-    boolean retreat(long now){return peakHealth>=16&&lastHealth>0&&(lastHealth<.30*peakHealth || (threatened(now)&&lastHealth<.54*peakHealth));}
+    boolean retreat(long now){if(measured)return confirmedHp>=0&&lowFrames>=2&&(confirmedHp<=22||(threatened(now)&&confirmedHp<=30));return peakHealth>=16&&lastHealth>0&&(lastHealth<.30*peakHealth || (threatened(now)&&lastHealth<.54*peakHealth));}
     private float range(String arm,float fallback){
         var e=memory.read("tactics/range/"+arm);return e.visits()<3?fallback:Math.min(.20f,Math.max(.045f,.04f+e.value()));
     }
@@ -58,23 +67,39 @@ final class CombatTactics {
         if(retreat(now)){
             options.clear();options.add(new OnlinePolicy.Choice(new Move("Retirada táctica",stick,-x,-y,510),"moveBack",s));return;
         }
-        if(threatened(now)||s.distance()<.065){
+        if((threatened(now)&&confirmedHp<0||threatened(now)&&confirmedHp<50)||s.distance()<.065){
             options.add(new OnlinePolicy.Choice(new Move("Reposicionar flanco izquierdo",stick,-y,x,320),"moveKiteL",s));
             options.add(new OnlinePolicy.Choice(new Move("Reposicionar flanco derecho",stick,y,-x,320),"moveKiteR",s));
-            if(threatened(now))options.add(new OnlinePolicy.Choice(new Move("Mantener distancia",stick,-x,-y,320),"moveBack",s));
+            if(threatened(now)&&(!measured||confirmedHp>=0&&confirmedHp<45))options.add(new OnlinePolicy.Choice(new Move("Mantener distancia",stick,-x,-y,320),"moveBack",s));
         }
     }
     double bonus(OnlinePolicy.Choice c,long now){
         if(c.before().enemy()==null)return 0;
         String a=c.arm();double d=c.before().distance();
-        if(a.equals("moveBack"))return retreat(now)?2.0:threatened(now)?.35:-.15;
-        if(a.startsWith("moveKite"))return threatened(now)?.25:-.10;
+        if(a.equals("moveBack"))return retreat(now)?2.0:-.65;
+        if(a.startsWith("moveKite"))return threatened(now)?.05:-.30;
         double chain=0;String key=chain(c,now);if(!key.isEmpty()){var e=memory.read(key);if(e.visits()>=2)chain=.25*e.value();}
-        if(a.equals("attack"))return (d>=0&&d<range("attack",.11f)?.15:0)+chain;
+        if(a.equals("attack"))return (d>=0&&d<range("attack",.16f)?.65:.15)+chain;
         if(a.startsWith("skill")||a.startsWith("aim")||a.startsWith("cast")){
-            return (c.before().enemy().barWidth()>0&&c.before().enemy().barWidth()<15?.12:0)+(threatened(now)?-.06:0)+chain;
+            return (c.before().enemy().barWidth()>0&&c.before().enemy().barWidth()<15?.12:0)+.25+chain;
         }
         return a.startsWith("move")?(d>range("attack",.14f)?.18:d<range("attack",.11f)?-.12:0):0;
+    }
+    OnlinePolicy.Choice engage(OnlinePolicy.Choice preferred,List<Control> controls,OnlinePolicy.State s,long now){
+        if(s.enemy()==null||s.player()==null||retreat(now))return preferred;
+        Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
+        Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
+        if(preferred!=null&&TargetSafety.offensive(preferred))return preferred;
+        if(attack!=null&&s.distance()<=.16&&now-lastAttack>1100)
+            return new OnlinePolicy.Choice(new Move("Contraatacar",attack,0,0,80),"attack",s);
+        if(preferred!=null&&!preferred.arm().equals("fixed")&&!preferred.arm().equals("moveBack")&&!preferred.arm().startsWith("macro/REPLEGARSE"))return preferred;
+        if(stick!=null&&s.distance()>.035){
+            float dx=s.enemy().x()-s.player().x(),dy=s.enemy().y()-s.player().y(),len=(float)Math.hypot(dx,dy);
+            if(len>1)return new OnlinePolicy.Choice(new Move("Perseguir rival visible",stick,dx/len,dy/len,510),"move510",s);
+        }
+        if(attack!=null&&s.distance()<=.16&&ready("attack",now))
+            return new OnlinePolicy.Choice(new Move("Ataque básico",attack,0,0,80),"attack",s);
+        return null;
     }
     void completed(OnlinePolicy.Choice c,long now){
         chainPrefix="";

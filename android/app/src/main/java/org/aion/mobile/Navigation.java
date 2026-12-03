@@ -8,6 +8,7 @@ final class Navigation {
     private float lastX,lastY,blockedX,blockedY;
     private boolean moved;
     private float lastHeadingX,lastHeadingY;
+    private int detourFailures;
     private boolean haveHeading;
     private Control previousMap;
     void completed(Move m){
@@ -20,13 +21,13 @@ final class Navigation {
         for(Control c:controls)if(c.label().equals("SCENE") && n<24)samples[n++]=c.barWidth();
         Control map=get(controls,"MAP_SELF");
         if(map!=null&&previousMap!=null&&moved){
-            stuck=Math.hypot(map.x()-previousMap.x(),map.y()-previousMap.y())<10?stuck+1:0;
-            if(stuck>=3&&detour==0){detour=4;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;}
+            stuck=Math.hypot(map.x()-previousMap.x(),map.y()-previousMap.y())<7?stuck+1:0;
+            if(stuck>=3&&detour==0){detour=5;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;detourFailures++;}
         }else if(n==24 && moved && previous!=null){
             int still=0;
             for(int i=0;i<n;i++)if(Math.abs(samples[i]-previous[i])<7)still++;
             stuck=still>=19?stuck+1:0;
-            if(stuck>=2 && detour==0){detour=3;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;}
+            if(stuck>=2 && detour==0){detour=5;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;detourFailures++;}
         }
         previous=n==24?samples:null;previousMap=map;moved=false;
         if(choice==null)return null;
@@ -38,10 +39,15 @@ final class Navigation {
         for(Control c:controls)if(c.label().startsWith("PATH/")){
             double x=c.x()/1000.,y=c.y()/1000.;
             double heading=x*m.dx()+y*m.dy();
-            if(!avoiding&&heading<-.15)continue;
-            double score=Math.max(-40,Math.min(40,c.barWidth()))+heading*((choice.arm().equals("explore")||choice.arm().equals("hunt"))?100:65);
+            if(!avoiding&&heading<-.15&&c.barWidth()<10)continue;
+            double score=Math.max(-90,Math.min(50,c.barWidth()))*1.6+heading*(state.enemy()!=null?100:65);
+            if(c.barWidth()<-25)score-=100;
+            if(map!=null&&state.enemy()==null){
+                if(map.x()<150)score+=70*x;else if(map.x()>850)score-=70*x;
+                if(map.y()<150)score+=70*y;else if(map.y()>850)score-=70*y;
+            }
             if(haveHeading && !avoiding)score+=24*(x*lastHeadingX+y*lastHeadingY);
-            if(avoiding)score+=75*side*(blockedX*y-blockedY*x)-50*(blockedX*x+blockedY*y);
+            if(avoiding)score+=65*side*(blockedX*y-blockedY*x)-(detourFailures%3==0?100:65)*(blockedX*x+blockedY*y);
             if(score>best){best=score;selected=c;}
         }
         if(selected==null)return choice;

@@ -51,11 +51,7 @@ final class VisualLearning {
         previous=next;model.train(now/5000);return signals;
     }
     static void apply(List<Control> controls,List<Control> signals,int width){
-        // The learned head may veto an ambiguous red HUD bar, but never authorizes an attack or relabels a confirmed tower.
-        for(Control signal:signals)if(signal.label().equals("LEARNED/ALLY_APPEARANCE")&&signal.barWidth()>=98){
-            for(int i=0;i<controls.size();i++){Control c=controls.get(i);if(c.label().equals("ENEMY")&&signal.x()==c.x()&&signal.y()==c.y())
-                controls.set(i,new Control("UNKNOWN ENTITY",c.x(),c.y(),c.barWidth()));}
-        }
+        // Weak labels are advisory only. They may not hide current independently detected enemies.
         controls.addAll(signals);
     }
 }

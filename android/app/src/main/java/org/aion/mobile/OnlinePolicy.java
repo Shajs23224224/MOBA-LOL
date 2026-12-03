@@ -16,8 +16,9 @@ final class OnlinePolicy {
             return get(controls,a,b);
         }
         static State from(List<Control> controls,int width) {
+            Control enemy=subject(controls,"ENEMY","ENEMIGO");if(enemy==null)enemy=get(controls,"ENEMY HERO","HEROE ENEMIGO","HÉROE ENEMIGO");
             return new State(MatchPolicy.stage(controls),subject(controls,"PLAYER","JUGADOR"),
-                subject(controls,"ENEMY","ENEMIGO"),get(controls,"OBJECTIVE","OBJETIVO"),Math.max(width,1));
+                enemy,get(controls,"OBJECTIVE","OBJETIVO"),Math.max(width,1));
         }
         Control goal(){return enemy!=null?enemy:objective;}
         double distance(){return player==null || goal()==null ? -1 :
@@ -86,7 +87,7 @@ final class OnlinePolicy {
     private void add(List<Choice> choices,Move m,String arm,State s){choices.add(new Choice(m,arm,s));}
     Choice choose(Move initial,List<Control> controls,State s){return choose(initial,controls,s,System.nanoTime()/1000000);}
     Choice choose(Move initial,List<Control> controls,State s,long now){
-        if(initial==null)return null;
+        if(initial==null)return inMatch(s.stage)?tactics.engage(null,controls,s,now):null;
         List<Choice> options=new ArrayList<>();
         if(!inMatch(s.stage)){
             add(options,initial,"tap",s);

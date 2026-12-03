@@ -52,7 +52,7 @@ final class MatchPolicy {
         if(buy!=null && turn%8==0) return new Move("Compra recomendada",buy,0,0,70);
         Control low=get(controls,"VIDA BAJA","LOW HEALTH","LOW HP","HP CRITICO","HP CRÍTICO");
         Control recall=get(controls,"RETIRADA","RECALL","REGRESAR A BASE","BASE","REGENERAR");
-        if(low!=null && recall!=null) return new Move("Regresar a base",recall,0,0,80);
+        if(low!=null && recall!=null && get(controls,"HUD/HP_PERCENT","HUD/HP_UNKNOWN")==null && playerAbsent(controls)) return new Move("Regresar a base",recall,0,0,80);
         Control enemy=get(controls,"ENEMY","ENEMIGO","HEROE ENEMIGO","HÉROE ENEMIGO","ENEMY HERO");
         Control player=get(controls,"PLAYER","JUGADOR");
         Control objective=get(controls,"OBJETIVO","OBJECTIVE","TORTUGA","TURTLE","LORD","ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER");
@@ -66,5 +66,6 @@ final class MatchPolicy {
         if(enemy!=null && skill!=null && turn%2==1) return new Move("Usar habilidad",skill,0,0,90);
         return atk==null||enemy==null?null:new Move("Ataque básico",atk,0,0,80);
     }
+    private static boolean playerAbsent(List<Control> controls){return get(controls,"PLAYER","JUGADOR")==null;}
     void completed(Move m,long now) { turn++; last=m.control.label; lastAt=now; }
 }

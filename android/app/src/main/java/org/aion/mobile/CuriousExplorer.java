@@ -58,7 +58,7 @@ final class CuriousExplorer {
         }
         if(best!=null)return best;
         // Explore unvisited sectors when no enemy markers remain; these are navigation goals, not entities.
-        for(int y=100;y<=900;y+=200)for(int x=100;x<=900;x+=200){
+        for(int y=200;y<=800;y+=200)for(int x=200;x<=800;x+=200){
             Control candidate=new Control("MAP_EXPLORE",x,y);
             double d=distance(candidate,self);if(d<100||d>600)continue;
             var v=memory.read(cell(candidate));double q=1/Math.sqrt(1+v.visits())-.001*d;
@@ -68,11 +68,13 @@ final class CuriousExplorer {
     OnlinePolicy.Choice plan(List<Control> controls,OnlinePolicy.State state,long now){return plan(controls,state,now,true);}
     OnlinePolicy.Choice plan(List<Control> controls,OnlinePolicy.State state,long now,boolean hunt){
         Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
-        if(!inMatch(state.stage())||!joystick(stick)||state.player()==null)return null;
+        if(!inMatch(state.stage())||!joystick(stick))return null;
         if(state.enemy()!=null||get(controls,"ENEMY TURRET","TORRE ENEMIGA","ENEMY TOWER","ENEMY MINION","SUBDITO ENEMIGO","MINION ENEMIGO")!=null){target=null;committedUntil=0;return null;}
         Control self=get(controls,"MAP_SELF");
-        if(now>=committedUntil||steps==0){
-            target=self==null?null:pickTarget(controls,self,hunt);
+        boolean edge=self!=null&&(self.x()<140||self.x()>860||self.y()<140||self.y()>860);
+        if(edge&&target!=null&&(target.x()<140||target.x()>860||target.y()<140||target.y()>860)){target=null;committedUntil=0;}
+        if(now>=committedUntil||steps==0||hunt&&!edge&&!committedHunt&&get(controls,"MAP_ENEMY_HERO")!=null){
+            target=self==null?null:edge?new Control("MAP_EXPLORE",Math.max(240,Math.min(760,self.x())),Math.max(240,Math.min(760,self.y()))):pickTarget(controls,self,hunt);
             committedHunt=target!=null&&(target.label().equals("MAP_ENEMY_HERO")||target.label().equals("MAP_ENEMY_STRUCTURE"));
             if(target!=null){
                 double d=distance(self,target);if(d<1)return null;
@@ -90,7 +92,7 @@ final class CuriousExplorer {
                 if(selected==null)return null;
                 dx=selected.x()/1000f;dy=selected.y()/1000f;
             }
-            committedUntil=now+6500;steps++;
+            committedUntil=now+3500;steps++;
         }else if(self!=null&&target!=null){
             double d=distance(self,target);
             if(d>35){float tx=(float)((target.x()-self.x())/d),ty=(float)((target.y()-self.y())/d);

@@ -137,6 +137,7 @@ public class AgentService extends AccessibilityService {
     }
     private String mission="";
     private int enemies;
+    private long recallWatchUntil;
     private Rect towerLabel;
     private long towerSeen;
     private String towerTeam="";
@@ -183,7 +184,7 @@ public class AgentService extends AccessibilityService {
     private void report(String message){
         if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles();
         status=message;lastObservation=message;
-        if(badge!=null)badge.setText("Detener AION · "+message);
+        if(badge!=null)badge.setText("Detener AION");
     }
     private void showBadge(){
         if(badge!=null)return;
@@ -229,7 +230,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -308,6 +309,10 @@ public class AgentService extends AccessibilityService {
         learner.discovery.observe(controls,state,now);
         learner.result(controls,state,now);
         learner.observe(state,now);
+        if(now<recallWatchUntil&&state.enemy()==null&&learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
+            report("Retorno en curso · observando pantalla");later(300);return;
+        }
+        recallWatchUntil=0;
         MatchPolicy.Move baseline=policy.decide(controls,now);
         OnlinePolicy.Choice micro=learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
@@ -325,7 +330,7 @@ public class AgentService extends AccessibilityService {
         detected+=" · ataque "+(MatchPolicy.get(controls,"ATTACK")==null?"no":"sí");
         detected+=" · héroe enemigo "+(state.enemy()==null?"no":"sí")+" · minimapa "+(MatchPolicy.get(controls,"MAP_SELF")==null?"sin posición":"localizado");
         report(detected+" · "+controls.size()+" señales");
-        releaseStick();later(750);
+        releaseStick();later(250);
     }
     @android.annotation.TargetApi(30)
     private void frame(List<MatchPolicy.Control> controls){
@@ -377,8 +382,8 @@ public class AgentService extends AccessibilityService {
     private void finished(OnlinePolicy.Choice choice,int session,boolean stick){
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
-        gestureFailures=0;policy.completed(m,now);learner.completed(choice,now);strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
-        later(m.name().equals("Regresar a base")?8500:Math.max(0,(stick?340:380)-(now-lastCapture)));
+        gestureFailures=0;if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);learner.completed(choice,now);strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
+        later(m.name().equals("Regresar a base")?650:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
         if(session==generation){held=null;motor.reset();gestureFailures++;if(gestureFailures>=2)compatibleGestures=true;if(learner!=null)learner.brain.memory.add(SessionMemory.Kind.ERROR,"gesture",gestureFailures);report("Android rechazó gesto; reobservando"+(compatibleGestures?" · modo compatible":""));later(Math.min(1600,350L*(1L<<Math.min(3,gestureFailures))));}

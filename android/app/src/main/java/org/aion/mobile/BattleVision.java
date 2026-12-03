@@ -1,0 +1,81 @@
+package org.aion.mobile;
+import java.util.*;
+import static org.aion.mobile.MatchPolicy.*;
+
+/** Higher-resolution health-bar proposals. Red secondary resources and blue allies are not hostile.
+ * Coordinates are full display pixels; HP uses explicit empty track evidence, and can be unknown. */
+final class BattleVision {
+    private record Bar(int team,int left,int right,int top,int bottom){
+        int x(){return (left+right)/2;} int y(){return (top+bottom)/2;} int width(){return right-left+1;}
+    }
+    private static int color(int p){
+        int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+        if(g>=110&&g>r*1.23&&g>b*1.30)return 1;
+        if(r>=115&&r>g*1.5&&r>b*1.38)return 2;
+        if(b>=125&&g>=80&&b>r*1.6&&g>r*1.2&&b>g*1.12)return 3;
+        return 0;
+    }
+    private static boolean dark(int p){return ((p>>16)&255)<82&&((p>>8)&255)<82&&(p&255)<82;}
+    private static boolean hud(int x,int y,int w,int h){
+        return (x<w*.20&&y<h*.36)||(x>w*.76&&y<h*.075)||(x<w*.30&&y>h*.57)||(x>w*.67&&y>h*.43)||y>h*.84;
+    }
+    static List<Control> scan(int[] rgb,int w,int h,int sw,int sh){
+        ArrayList<Control> out=new ArrayList<>();if(w<200||h<90||rgb.length!=w*h)return out;
+        ArrayList<Bar> bars=new ArrayList<>();
+        for(int y=Math.max(3,h/35);y<h*.84;y++){
+            for(int x=2;x<w-2;){
+                int k=color(rgb[y*w+x]),start=x++;
+                if(k==0)continue;
+                while(x<w-2&&color(rgb[y*w+x])==k)x++;
+                int len=x-start,cx=(start+x-1)/2;
+                if(len<Math.max(8,w/100)||len>w*.15||hud(cx,y,w,h))continue;
+                // Merge overlapping thin runs into components. Very thick regions are scenery, not HUD bars.
+                int found=-1;
+                for(int j=bars.size()-1;j>=0;j--){Bar b=bars.get(j);if(y-b.bottom>2)continue;
+                    if(b.team==k&&Math.abs(b.x()-cx)<Math.max(3,len*.28)&&Math.min(b.right,x-1)-Math.max(b.left,start)>=Math.min(b.width(),len)*.5){found=j;break;}}
+                if(found<0)bars.add(new Bar(k,start,x-1,y,y));
+                else{Bar b=bars.get(found);bars.set(found,new Bar(k,Math.min(b.left,start),Math.max(b.right,x-1),b.top,y));}
+            }
+        }
+        bars.removeIf(b->b.bottom==b.top||b.bottom-b.top+1>Math.max(4,h*.022)||b.width()<(b.team==1?1.6:2.7)*(b.bottom-b.top+1));
+        Bar player=null;double best=Double.MAX_VALUE;
+        for(Bar b:bars)if(b.team==1&&b.width()>=w*.012){
+            double d=Math.hypot((b.x()-w*.5)/w,(b.y()-h*.39)/h);
+            if(d<best&&d<.24){best=d;player=b;}
+        }
+        for(Bar b:bars){
+            if(b==player)continue;
+            int darkCount=0,n=0;
+            for(int x=b.left;x<=b.right;x+=2){
+                n++;if(dark(rgb[Math.max(0,b.top-1)*w+x])||dark(rgb[Math.min(h-1,b.bottom+1)*w+x]))darkCount++;}
+            if(darkCount<Math.max(2,n*.30))continue;
+            if(b.team==2){
+                boolean resource=player!=null&&b.y()>player.y()&&b.y()-player.y()<h*.034&&
+                    (Math.abs(b.left-player.left)<w*.015||Math.min(b.right,player.right)-Math.max(b.left,player.left)>=b.width()*.55);
+                for(Bar a:bars)if(a.team!=2&&b.y()>a.y()&&b.y()-a.y()<Math.max(5,h*.035)&&Math.abs(b.x()-a.x())<Math.max(5,a.width()*.22)&&b.width()>=a.width()*.65&&b.width()<=a.width()*1.55){
+                    resource=true;break;}
+                if(resource)continue;
+            }
+            out.add(new Control(b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));
+        }
+        if(player!=null){
+            int px=player.x()*sw/w,py=player.y()*sh/h;
+            out.add(new Control("PLAYER",px,py,Math.max(1,player.width()*384/w)));
+            // Empty health track: require a dark interior strip bounded by darker top and bottom.
+            int right=player.right, y=player.y(),end=right;
+            int limit=Math.min(w-3,player.left+(int)(w*.105));
+            for(int x=right+1;x<=limit;x++){
+                if(!dark(rgb[y*w+x]))break;
+                boolean edge=dark(rgb[Math.max(0,player.top-1)*w+x])&&dark(rgb[Math.min(h-1,player.bottom+1)*w+x]);
+                if(!edge)break;end=x;
+            }
+            int total=end-player.left+1,fill=player.width();
+            int hp=Math.round(100f*fill/Math.max(1,total));
+            // A very small green patch without a clearly visible track is not reliable health.
+            if(total>=w*.035&&total<=w*.105)
+                out.add(new Control("HUD/HP_PERCENT",px,py,hp));
+            else out.add(new Control("HUD/HP_UNKNOWN",px,py));
+        }else out.add(new Control("HUD/HP_UNKNOWN",0,0));
+        return out;
+    }
+}

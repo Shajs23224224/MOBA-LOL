@@ -1,0 +1,36 @@
+package org.aion.mobile;
+import java.util.*;
+import static org.aion.mobile.MatchPolicy.*;
+final class BattleRegressionProbe {
+    static void check(boolean b,String s){if(!b)throw new AssertionError(s);}
+    static void rect(int[] p,int w,int l,int t,int r,int b,int color){for(int y=t;y<=b;y++)for(int x=l;x<=r;x++)p[y*w+x]=color;}
+    static List<Control> scene(int filled,boolean enemy){
+        int w=768,h=346;int[] p=new int[w*h];Arrays.fill(p,0xff688b58);
+        rect(p,w,354,127,418,135,0xff202020);rect(p,w,355,129,354+filled,133,0xff70e020);
+        rect(p,w,355,137,416,139,0xffd02828); // secondary resource below the player
+        rect(p,w,542,45,565,49,0xff171717);rect(p,w,543,46,564,48,0xff2298da); // blue friendly
+        if(enemy){rect(p,w,640,36,670,41,0xff181818);rect(p,w,641,37,669,40,0xffe93636);}
+        var c=BattleVision.scan(p,w,h,1536,692);
+        c.add(new Control("JOYSTICK",300,540));c.add(new Control("ATTACK",1300,565));
+        c.add(new Control("RECALL",780,630));return c;
+    }
+    public static void main(String[] args){
+        var c=scene(58,false);
+        check(get(c,"HUD/HP_PERCENT")!=null&&get(c,"HUD/HP_PERCENT").barWidth()>80,"healthy player");
+        check(get(c,"ENEMY")==null,"red resource is not hostile");
+        var mem=new OnlinePolicyProbe.Memory();var t=new CombatTactics(mem);
+        t.track(c,1536,1000);t.track(c,1536,1700);check(!t.retreat(1700),"healthy not recall");
+        var e=scene(58,true);check(get(e,"ENEMY")!=null,"upper right enemy recognized");
+        var s=OnlinePolicy.State.from(e,1536);t.track(e,1536,2400);
+        var choice=t.engage(null,e,s,2400);check(choice!=null&&choice.move().dx()>0,"pursue distant hostiles");
+        var close=new ArrayList<>(c);close.add(new Control("ENEMY",830,290,18));var sc=OnlinePolicy.State.from(close,1536);t.track(close,1536,3000);
+        var retreat=new OnlinePolicy.Choice(new Move("Retirada",get(close,"JOYSTICK"),-1,0,500),"moveBack",sc);
+        check(t.engage(retreat,close,sc,3000).arm().equals("attack"),"counterattack rather than avoid");
+        var low=scene(13,false);t.track(low,1536,3700);t.track(low,1536,4400);
+        check(t.retreat(4400),"confirmed critical health");
+        var edge=ExplorationProbe.scene(50,900);var es=OnlinePolicy.State.from(edge,1000);
+        var explorer=new CuriousExplorer(mem,new SessionMemory());explorer.observe(edge,es,5000);
+        var plan=explorer.plan(edge,es,5000,true);check(plan.move().dx()>0&&plan.move().dy()<0,"exit map edge");
+        System.out.println("Battle regression: HP, secondary bar, upper enemy, counterattack, critical retreat, edge escape OK");
+    }
+}

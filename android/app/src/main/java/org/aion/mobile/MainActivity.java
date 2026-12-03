@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout layout=new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(24,32,24,32);
         android.widget.ImageView logo=new android.widget.ImageView(this); logo.setImageResource(R.drawable.aion_launcher); logo.setContentDescription("AION"); logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER); int size=(int)(120*getResources().getDisplayMetrics().density+.5f); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size); lp.gravity=android.view.Gravity.CENTER_HORIZONTAL; layout.addView(logo,lp);
-        TextView title=new TextView(this); title.setText("AION | 0.24.0"); title.setTextSize(26); layout.addView(title);
+        TextView title=new TextView(this); title.setText("AION | 0.25.0"); title.setTextSize(26); layout.addView(title);
         TextView target=new TextView(this); target.setText("Cliente autorizado • sesión local"); layout.addView(target);
         button(layout,"SESIÓN AUTÓNOMA",v->startActivity(new Intent(this,SessionActivity.class)));
         button(layout,"ABRIR MOBILE LEGENDS",v->{if(!busy)openMobileLegends();});
@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
         start=button(layout,"INICIAR DIAGNOSTICO",v->runPolicy());
         button(layout,"APRENDIZAJE LOCAL",v->{if(!busy)startActivity(new Intent(this,LabActivity.class));});
         button(layout,"INTEGRACION COGNITIVA",v->{if(!busy){Intent i=new Intent(this,CognitiveActivity.class);i.putExtra("features",features.clone());float[] a=new float[4];if(model!=null){float[] y=model.infer(features);double max=Math.max(y[0],Math.max(y[1],y[2])),sum=0;for(int k=0;k<3;k++){a[k]=(float)Math.exp(y[k]-max);sum+=a[k];}for(int k=0;k<3;k++)a[k]/=sum;a[3]=y[3];}i.putExtra("actor",a);startActivity(i);}});
-        status=new TextView(this); status.setTextIsSelectable(true); status.setPadding(0,24,0,0); layout.addView(status);
+        status=new TextView(this); status.setTextIsSelectable(true); status.setPadding(0.25.0,0); layout.addView(status);
         status.setText("Importa un modelo .aion exportado por AION. El vector sintetico es solo para diagnostico. No hay pesos entrenados incluidos.\nUltimo resultado: "+getPreferences(MODE_PRIVATE).getString("last","ninguno"));
         scroll.addView(layout); setContentView(scroll); updateButtons();
     }

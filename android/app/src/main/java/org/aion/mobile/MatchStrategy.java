@@ -85,12 +85,14 @@ final class MatchStrategy {
         List<Goal> goals=possible(controls,s);
         Goal requested=null;
         for(Goal goal:Goal.values())if(get(controls,"MISSION/"+goal)!=null){requested=goal;break;}
-        int hp=s.player()==null?-1:s.player().barWidth();
+        Control measured=get(controls,"HUD/HP_PERCENT"),unknown=get(controls,"HUD/HP_UNKNOWN");
+        int hp=measured!=null?measured.barWidth():unknown!=null?-1:s.player()==null?-1:s.player().barWidth();
         int hostiles=0;
         for(Control c:controls)if(c.label().equals("ENEMY"))hostiles++;
-        if(hostiles>=2 && hp>0 && lastHealth>=hp+4)pressureUntil=now+1400;
+        if(hostiles>=2 && hp>0 && lastHealth>=hp+4&&(measured==null||hp<=30))pressureUntil=now+1400;
         if(hp>0)peakHealth=Math.max(peakHealth,hp);
-        if(peakHealth>=16 && hp>0 && hp<=.30*peakHealth && hostiles>0)pressureUntil=now+2500;
+        if(peakHealth>=16 && hp>0 && (measured!=null?hp<=22:hp<=.30*peakHealth) && hostiles>0)pressureUntil=now+2500;
+        if(measured!=null&&hp>35){pressureUntil=0;goals.remove(Goal.REPLEGARSE);}
         lastHealth=hp;
         if(now<pressureUntil && goals.contains(Goal.REPLEGARSE))requested=Goal.REPLEGARSE;
         if(requested!=null){

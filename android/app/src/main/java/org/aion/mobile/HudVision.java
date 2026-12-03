@@ -157,18 +157,19 @@ final class HudVision {
         int px=player[0],py=Math.min(h-1,player[1]+h/8);
         for(int k=0;k<16;k++){
             double angle=k*Math.PI/8,dx=Math.cos(angle),dy=Math.sin(angle);
-            int sum=0,guide=0,count=0;
+            int sum=0,guide=0,count=0,blocked=0;
             for(int d=h/15;d<h*.43;d+=2)for(int side=-4;side<=4;side+=2){
                 int x=(int)Math.round(px+dx*d-dy*side),y=(int)Math.round(py+dy*d+dx*side);
                 count++;
-                if(x<4||x>=w-4||y<h*.12||y>=h*.92){sum-=70;continue;}
+                if(x<4||x>=w-4||y<h*.10||y>=h*.94){sum-=90;blocked++;continue;}
                 int v=rgb[y*w+x],r=(v>>16)&255,g=(v>>8)&255,b=v&255;
                 boolean voidOrWall=(b>r+26 && b>g+10)||luma(x,y)<54;
                 int edge=Math.abs(luma(x+2,y)-luma(x-2,y))+Math.abs(luma(x,y+2)-luma(x,y-2));
-                sum+=voidOrWall?-60:30-Math.min(70,edge);
+                sum+=voidOrWall?-85:35-Math.min(70,edge);
+                if(voidOrWall && d<h*.26)blocked++;
                 if(d>h*.09 && r>165 && b>175 && g+22<r && g+25<b)guide++;
             }
-            int score=sum/Math.max(1,count)+Math.min(36,guide*4);
+            int score=sum/Math.max(1,count)+Math.min(24,guide*3)-Math.min(45,blocked*110/Math.max(1,count));
             out.add(new MatchPolicy.Control("PATH/"+k,(int)(dx*1000),(int)(dy*1000),score));
         }
         // Sample the world away from the hero and HUD to measure camera motion.
@@ -184,23 +185,22 @@ final class HudVision {
         Bitmap b=Bitmap.createScaledBitmap(source,384,h,true);
         try {
             HudVision v=new HudVision(b);
-            List<int[]> allies=v.bars(true,192,h/2);
-            if(allies.isEmpty())return;
-            int[] player=allies.get(0);
+            int bw=Math.min(768,source.getWidth()),bh=Math.round((float)bw*source.getHeight()/source.getWidth());
+            Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
+            int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
+            List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            if(battle!=source)battle.recycle();
+            MatchPolicy.Control self=MatchPolicy.get(entities,"PLAYER");
+            int[] player=self==null?null:new int[]{self.x()*384/source.getWidth(),self.y()*h/source.getHeight(),self.barWidth()};
             int[] stick=v.stickKnob();
             if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
             int[] attack=v.sword();
             if(attack==null)attack=v.ring(.77,.96,.59,.94,Math.max(h/8,(int)(h*.16)));
             if(stick==null)stick=v.mobileStickAnchor(source);
-            if(stick==null || attack==null)return;
-            List<int[]> enemies=v.bars(false,player[0],player[1]);
-            enemies.removeIf(e->v.notificationAt(e[0],e[1]) || (Math.abs(e[0]-player[0])<Math.max(5,player[2]/2) && Math.abs(e[1]-player[1])<=Math.max(4,h/35))
-                || (e[0]<v.w*.2 && e[1]<h*.32) || (e[0]>v.w*.70 && e[1]<h*.24));
-            for(int[] ally:allies)if(ally!=player)out.add(new MatchPolicy.Control("ALLY",ally[0]*source.getWidth()/384,ally[1]*source.getHeight()/h,ally[2]));
-            enemies.removeIf(e->allies.stream().anyMatch(a->Math.abs(a[0]-e[0])<Math.max(5,a[2]/2) && Math.abs(a[1]-e[1])<=Math.max(4,h/35)));
-            for(int[] enemy:enemies)out.add(new MatchPolicy.Control("ENEMY",enemy[0]*source.getWidth()/384,enemy[1]*source.getHeight()/h,enemy[2]));
-            v.icons(source,attack,out);
-            v.terrain(player,source,out);
+            if(stick==null && attack==null)return;
+            out.addAll(entities);
+            if(attack!=null)v.icons(source,attack,out);
+            if(player!=null)v.terrain(player,source,out);
             // Read the map at higher resolution: map coordinates never become screen tap positions.
             int sh=source.getHeight(),sw=source.getWidth();
             int left=Math.max(0,(int)(sh*.055)),right=Math.min(sw,(int)(sh*.45)),bottom=Math.min(sh,(int)(sh*.345));
@@ -213,8 +213,8 @@ final class HudVision {
                 out.addAll(MiniMapVision.scan(pixels,targetW,targetH));
                 if(map!=crop)map.recycle();if(crop!=source)crop.recycle();
             }
-            String[] names={"PLAYER","JOYSTICK","ATTACK"};
-            int[][] pts={player,stick,attack};
+            String[] names={"JOYSTICK","ATTACK"};
+            int[][] pts={stick,attack};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)
                 out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
         } finally { if(b!=source)b.recycle(); }
