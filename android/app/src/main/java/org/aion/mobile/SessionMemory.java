@@ -48,6 +48,9 @@ final class SessionMemory {
         int enemies=0;float[] path=new float[16];boolean havePath=false;
         for(var c:controls){
             if(c.label().equals("ENEMY"))enemies++;
+            if(c.label().startsWith("TEXT/"))add(Kind.OBSERVATION,c.label(),c.x(),c.y());
+            if(c.label().startsWith("HUD/"))add(Kind.ECONOMY,c.label(),c.barWidth());
+            if(c.label().startsWith("YOLO/")||c.label().startsWith("VISUAL_OBJECT/"))add(Kind.ENTITY,c.label(),c.x(),c.y(),c.barWidth());
             if(c.label().startsWith("MAP_"))add(Kind.ENTITY,c.label(),c.x()/1000f,c.y()/1000f,c.barWidth());
             if(c.label().startsWith("PATH/")){
                 try{int k=Integer.parseInt(c.label().substring(5));if(k>=0&&k<16){path[k]=c.barWidth();havePath=true;}}catch(NumberFormatException ignored){}

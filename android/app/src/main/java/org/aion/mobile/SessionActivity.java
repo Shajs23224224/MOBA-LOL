@@ -12,15 +12,17 @@ import java.util.*;
 
 public class SessionActivity extends Activity {
     private final Handler handler = new Handler();
-    private TextView target, status;
+    private TextView target, status, perception;
+    private volatile boolean importing;
     private Button start;
-    private static final int EXPORT=91;
+    private static final int EXPORT=91, IMPORT=92;
     private String exportPackage;
     private String pkg() { return getPreferences(MODE_PRIVATE).getString("client", ""); }
     private final Runnable refresh = new Runnable() {
         public void run() {
             target.setText("Cliente local: " + (pkg().isEmpty() ? "sin elegir" : pkg()));
             status.setText(AgentService.status);
+            perception.setText(AgentService.visionStatus+"\nTexto reconocido (última lectura):\n"+AgentService.screenText);
             start.setText(AgentService.running() ? "DETENER" : "ACTIVAR INTELIGENCIA ARTIFICIAL");
             handler.postDelayed(this, 500);
         }
@@ -46,6 +48,7 @@ public class SessionActivity extends Activity {
         start = new Button(this);
         box.addView(start);
         start.setOnClickListener(v -> {
+            if(importing)return;
             if (AgentService.running()) { AgentService.instance.stop("Sesión detenida."); return; }
             if (pkg().isEmpty()) { choose(); return; }
             if (AgentService.instance == null) { AgentService.status = "Habilita AION en Accesibilidad."; return; }
@@ -68,14 +71,38 @@ public class SessionActivity extends Activity {
             Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");
             i.putExtra(Intent.EXTRA_TITLE,"aion-experiences.jsonl");startActivityForResult(i,EXPORT);
         });
+        Button model=new Button(this);model.setText("IMPORTAR MODELO YOLO (.ZIP)");box.addView(model);
+        model.setOnClickListener(v->{
+            if(importing||AgentService.running()){AgentService.status="Detén la sesión y espera la importación.";return;}
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"),IMPORT);
+        });
         status = new TextView(this);
         box.addView(status);
+        perception=new TextView(this);box.addView(perception);
         TextView help = new TextView(this);
         help.setText("Regresa a esta pantalla para detener la sesión. Puedes salir al inicio del teléfono para interrumpir los gestos. La visión se procesa en el dispositivo.");
         box.addView(help);
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==IMPORT&&result==RESULT_OK&&data!=null&&data.getData()!=null&&!AgentService.running()&&!importing){
+            importing=true;final var uri=data.getData();
+            new Thread(()->{
+                java.io.File tmp=new java.io.File(getFilesDir(),"aion-yolo.pending");
+                try{
+                    try(var input=getContentResolver().openInputStream(uri);var out=new java.io.FileOutputStream(tmp)){
+                        if(input==null)throw new java.io.IOException("Archivo no disponible");
+                        byte[] b=new byte[8192];int n,total=0;
+                        while((n=input.read(b))!=-1){total+=n;if(total>YoloRuntime.MAX_MODEL+65536)throw new java.io.IOException("ZIP demasiado grande");out.write(b,0,n);}
+                    }
+                    try(var model=YoloRuntime.open(new java.io.FileInputStream(tmp))){}
+                    java.nio.file.Files.move(tmp.toPath(),new java.io.File(getFilesDir(),YoloRuntime.FILE).toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    AgentService.visionStatus="Modelo YOLO validado e importado";
+                }catch(Exception|LinkageError|OutOfMemoryError e){AgentService.status="No se pudo importar YOLO: "+e.getMessage();}
+                finally{tmp.delete();importing=false;}
+            },"aion-import").start();
+            return;
+        }
         if(request!=EXPORT||result!=RESULT_OK||data==null||data.getData()==null||exportPackage==null)return;
         final var uri=data.getData();final String p=exportPackage;
         new Thread(()->{

@@ -8,6 +8,8 @@ import android.view.Display;
 import android.view.accessibility.*;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.*;
+import com.google.mlkit.vision.objects.*;
+import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.util.*;
 
@@ -31,7 +33,69 @@ public class AgentService extends AccessibilityService {
     private int generation;
     private TextRecognizer ocr;
     private long lastRead,missionUntil,lastCapture;
-    private boolean reading;
+    private boolean reading, scanning;
+    static volatile String visionStatus="OCR listo · YOLO sin modelo importado";
+    static volatile String screenText="";
+    private List<ScreenSemantics.Line> textLines=Collections.emptyList();
+    private List<MatchPolicy.Control> objectSignals=Collections.emptyList();
+    private long textAt,objectsAt,lastObjects,lastYolo;
+    private ObjectDetector objects;
+    private final java.util.concurrent.ExecutorService vision=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private YoloRuntime yolo;
+    private int yoloSession=-1;
+    private volatile boolean yoloFailed;
+    private void scanObjects(Bitmap screen){
+        long now=SystemClock.uptimeMillis();
+        if(scanning||now-lastObjects<1100)return;
+        scanning=true;lastObjects=now;int session=generation;
+        int w=Math.min(640,screen.getWidth()-1);
+        Bitmap small=Bitmap.createScaledBitmap(screen,w,Math.max(1,screen.getHeight()*w/screen.getWidth()),true);
+        float scale=(float)screen.getWidth()/w;
+        if(objects==null)objects=ObjectDetection.getClient(new ObjectDetectorOptions.Builder()
+            .setDetectorMode(ObjectDetectorOptions.STREAM_MODE).enableMultipleObjects().build());
+        objects.process(InputImage.fromBitmap(small,0)).addOnCompleteListener(task->{
+            small.recycle();if(session!=generation)return;scanning=false;
+            if(task.isSuccessful()){
+                ArrayList<MatchPolicy.Control> seen=new ArrayList<>();
+                for(DetectedObject obj:task.getResult()){
+                    Rect r=obj.getBoundingBox();
+                    seen.add(new MatchPolicy.Control("VISUAL_OBJECT/"+obj.getTrackingId(),Math.round(r.centerX()*scale),Math.round(r.centerY()*scale),Math.round(r.width()*scale)));
+                }objectSignals=seen;objectsAt=SystemClock.uptimeMillis();
+            }
+        });
+    }
+    private void processVision(Bitmap copy,List<MatchPolicy.Control> controls,int session){
+        scanObjects(copy);
+        long now=SystemClock.uptimeMillis();
+        if(now-textAt<1800)controls.addAll(ScreenSemantics.interpret(textLines,copy.getWidth(),copy.getHeight()));
+        if(now-objectsAt<1500)controls.addAll(objectSignals);
+        java.io.File file=new java.io.File(getFilesDir(),YoloRuntime.FILE);
+        if(!file.isFile()||yoloFailed||now-lastYolo<800){copy.recycle();decide(controls);return;}
+        lastYolo=now;
+        vision.execute(()->{
+            List<YoloDecoder.Detection> detections=Collections.emptyList();
+            String diagnostic;
+            long start=SystemClock.uptimeMillis();
+            try{
+                if(yoloSession!=session){
+                    if(yolo!=null)yolo.close();yolo=null;yoloSession=session;
+                    yolo=YoloRuntime.open(new java.io.FileInputStream(file));
+                }
+                detections=yolo.detect(copy);
+                diagnostic="YOLO activo · "+detections.size()+" detecciones · "+(SystemClock.uptimeMillis()-start)+" ms";
+            }catch(Exception|LinkageError|OutOfMemoryError error){
+                diagnostic="YOLO no disponible: "+error.getClass().getSimpleName();
+                if(yolo!=null){yolo.close();yolo=null;}
+            }finally{copy.recycle();}
+            final var result=detections;final String note=diagnostic;
+            ui.post(()->{
+                if(session!=generation)return;
+                visionStatus=note;yoloFailed=note.startsWith("YOLO no disponible");
+                VisualFusion.fuse(controls,result,getResources().getDisplayMetrics().widthPixels);
+                decide(controls);
+            });
+        });
+    }
     private String mission="";
     private int enemies;
     private Rect towerLabel;
@@ -46,26 +110,31 @@ public class AgentService extends AccessibilityService {
     }
     private void readMission(Bitmap screen){
         long now=SystemClock.uptimeMillis();
-        if(reading || now-lastRead<1200)return;
+        if(reading || now-lastRead<850)return;
         reading=true;lastRead=now;
         int session=generation;
-        Bitmap banner=Bitmap.createScaledBitmap(screen,Math.min(960,screen.getWidth()-1),Math.max(1,screen.getHeight()*Math.min(960,screen.getWidth()-1)/screen.getWidth()),true);
+        Bitmap banner=Bitmap.createScaledBitmap(screen,Math.min(1280,screen.getWidth()-1),Math.max(1,screen.getHeight()*Math.min(1280,screen.getWidth()-1)/screen.getWidth()),true);
         float scale=(float)screen.getWidth()/banner.getWidth();
         if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         ocr.process(InputImage.fromBitmap(banner,0)).addOnCompleteListener(task->{
             banner.recycle();
             if(session!=generation)return;
             reading=false;
-            if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks()){
+            if(task.isSuccessful()){
+            ArrayList<ScreenSemantics.Line> detected=new ArrayList<>();
+            for(Text.TextBlock block:task.getResult().getTextBlocks()){
                 String goal=objective(block.getText().replace('\n',' '));
                 if(!goal.isEmpty()){mission=goal;missionUntil=SystemClock.uptimeMillis()+60000;}
                 for(Text.Line line:block.getLines()){
                     Rect r=line.getBoundingBox();String label=MatchPolicy.normalize(line.getText());
+                    if(r!=null)detected.add(new ScreenSemantics.Line(line.getText(),Math.round(r.left*scale),Math.round(r.top*scale),Math.round(r.right*scale),Math.round(r.bottom*scale)));
                     if(r!=null && TargetSafety.turret(label) && label.length()<30){
                         towerLabel=new Rect(Math.round(r.left*scale),Math.round(r.top*scale),Math.round(r.right*scale),Math.round(r.bottom*scale));
                         towerSeen=SystemClock.uptimeMillis();towerTeam=TargetSafety.ally(label)?"ALLY":TargetSafety.explicitEnemy(label)?"ENEMY":"UNKNOWN";
                     }
                 }
+            }
+            textLines=detected;textAt=SystemClock.uptimeMillis();screenText=ScreenSemantics.summary(detected);
             }
         });
     }
@@ -119,7 +188,9 @@ public class AgentService extends AccessibilityService {
             .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
         strategy=new MatchStrategy(memory);navigation=new Navigation();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
-        reading=false;towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
+        reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
+        visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + detector genérico · YOLO sin modelo importado";
+        towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -135,7 +206,7 @@ public class AgentService extends AccessibilityService {
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
-    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();disk.shutdown();super.onDestroy();}
+    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();if(objects!=null)objects.close();vision.execute(()->{if(yolo!=null)yolo.close();});vision.shutdown();disk.shutdown();super.onDestroy();}
     private void later(long ms){ui.removeCallbacks(tick);ui.postDelayed(tick,ms);}
     private boolean matches(AccessibilityNodeInfo n){return n!=null && target.contentEquals(n.getPackageName()==null?"":n.getPackageName());}
     private boolean focused(){
@@ -237,13 +308,14 @@ public class AgentService extends AccessibilityService {
                 int stage=MatchPolicy.stage(controls);
                 if(MatchPolicy.inMatch(stage))readMission(copy);
                 if(MatchPolicy.inMatch(stage) || (stage>0 && !learner.hasRecentCombat())){
-                    copy.recycle();decide(controls);return;
+                    if(MatchPolicy.inMatch(stage))processVision(copy,controls,session);else{copy.recycle();decide(controls);}return;
                 }
                 if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
                 ocr.process(InputImage.fromBitmap(copy,0)).addOnCompleteListener(task->{
                     copy.recycle();
                     if(session!=generation)return;
                     if(task.isSuccessful()) {
+                        screenText=task.getResult().getText();
                         for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
                             Rect r=line.getBoundingBox();if(r!=null)controls.add(new MatchPolicy.Control(
                                 MatchPolicy.normalize(line.getText()),r.centerX(),r.centerY()));

@@ -4,8 +4,9 @@ import static org.aion.mobile.MatchPolicy.*;
 
 /** Explicit team identity takes precedence over unlabeled geometry. Unknown structures are not attackable. */
 final class TargetSafety {
-    static boolean ally(String label){return label.matches(".*(ALLY|ALLIED|ALIAD|AMIG|FRIENDLY|OWN TOWER|OWN TURRET).*");}
-    static boolean explicitEnemy(String label){return !ally(label)&&label.matches(".*(ENEMY|ENEMIG|HOSTILE).*");}
+    static boolean context(String label){return label.startsWith("TEXT/")||label.startsWith("YOLO/")||label.startsWith("VISUAL_OBJECT/")||label.startsWith("HUD/")||label.startsWith("MISSION/");}
+    static boolean ally(String label){return !context(label)&&label.matches(".*(ALLY|ALLIED|ALIAD|AMIG|FRIENDLY|OWN TOWER|OWN TURRET).*");}
+    static boolean explicitEnemy(String label){return !context(label)&&!ally(label)&&label.matches(".*(ENEMY|ENEMIG|HOSTILE).*");}
     static boolean turret(String label){return label.matches(".*(TORRE|TOWER|TURRET|NEXUS|NEXO|STRUCTURE).*");}
     static boolean near(Control a,Control b,int width){return Math.hypot(a.x()-b.x(),a.y()-b.y())<width*.045;}
     static boolean visibleHostile(Control c,List<Control> controls,int width){
