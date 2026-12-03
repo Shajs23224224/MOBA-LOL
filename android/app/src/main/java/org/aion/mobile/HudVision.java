@@ -158,14 +158,15 @@ final class HudVision {
         for(int k=0;k<16;k++){
             double angle=k*Math.PI/8,dx=Math.cos(angle),dy=Math.sin(angle);
             int sum=0,guide=0,count=0,blocked=0;
-            for(int d=h/15;d<h*.43;d+=2)for(int side=-4;side<=4;side+=2){
+            for(int d=h/20;d<h*.43;d+=2)for(int side=-6;side<=6;side+=2){
                 int x=(int)Math.round(px+dx*d-dy*side),y=(int)Math.round(py+dy*d+dx*side);
                 count++;
                 if(x<4||x>=w-4||y<h*.10||y>=h*.94){sum-=90;blocked++;continue;}
                 int v=rgb[y*w+x],r=(v>>16)&255,g=(v>>8)&255,b=v&255;
                 boolean voidOrWall=(b>r+26 && b>g+10)||luma(x,y)<54;
+                boolean palePath=r>85&&g>85&&Math.abs(r-g)<40&&b<g+16&&luma(x,y)>85;
                 int edge=Math.abs(luma(x+2,y)-luma(x-2,y))+Math.abs(luma(x,y+2)-luma(x,y-2));
-                sum+=voidOrWall?-85:35-Math.min(70,edge);
+                sum+=voidOrWall?-100:(palePath?44:30)-Math.min(70,edge);
                 if(voidOrWall && d<h*.26)blocked++;
                 if(d>h*.09 && r>165 && b>175 && g+22<r && g+25<b)guide++;
             }
@@ -189,6 +190,7 @@ final class HudVision {
             Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            List<MatchPolicy.Control> upgrades=UpgradeVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             if(battle!=source)battle.recycle();
             MatchPolicy.Control self=MatchPolicy.get(entities,"PLAYER");
             int[] player=self==null?null:new int[]{self.x()*384/source.getWidth(),self.y()*h/source.getHeight(),self.barWidth()};
@@ -199,7 +201,9 @@ final class HudVision {
             if(stick==null)stick=v.mobileStickAnchor(source);
             if(stick==null && attack==null)return;
             out.addAll(entities);
+            out.addAll(upgrades);
             if(attack!=null)v.icons(source,attack,out);
+            out.removeIf(c->c.label().startsWith("ICON/")&&upgrades.stream().anyMatch(u->Math.hypot(c.x()-u.x(),c.y()-u.y())<source.getHeight()*.047));
             if(player!=null)v.terrain(player,source,out);
             // Read the map at higher resolution: map coordinates never become screen tap positions.
             int sh=source.getHeight(),sw=source.getWidth();

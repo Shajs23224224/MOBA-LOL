@@ -45,9 +45,9 @@ final class MiniMapVision {
         }
         if(hostiles+allies<4||allies<1||hostiles<1)return Collections.emptyList();
         Component self=null;double quality=-1;
-        for(Component c:green)if(portrait(c,h)){
+        for(Component c:green)if(portrait(c,h)||edgePortrait(c,w,h)){
             double ratio=(double)Math.min(c.width,c.height)/Math.max(c.width,c.height);
-            double q=ratio*c.area;
+            double q=ratio*c.area*(portrait(c,h)?1:.7);
             if(q>quality){quality=q;self=c;}
         }
         if(self!=null){
@@ -61,6 +61,11 @@ final class MiniMapVision {
     private static boolean tower(Component c,int h){
         return c.width>=h*.032&&c.width<=h*.095&&c.height>=h*.035&&c.height<=h*.105&&
             c.area>=h*h*.00065&&c.area<=h*h*.004;
+    }
+    private static boolean edgePortrait(Component c,int w,int h){
+        boolean corner=(c.x<w*.16||c.x>w*.84)&&(c.y<h*.16||c.y>h*.84);
+        return corner&&c.width>=h*.055&&c.height>=h*.055&&c.width<=h*.17&&c.height<=h*.17&&
+            Math.min(c.width,c.height)>=.55*Math.max(c.width,c.height)&&c.area>=h*h*.0017&&c.area<=h*h*.013;
     }
     private static boolean portrait(Component c,int h){
         return c.width>=h*.081&&c.width<=h*.17&&c.height>=h*.081&&c.height<=h*.17&&

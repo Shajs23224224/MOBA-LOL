@@ -22,6 +22,8 @@ public class AgentService extends AccessibilityService {
     private MatchStrategy strategy;
     private Navigation navigation;
     private CuriousExplorer explorer;
+    private SkillUpgrade upgrades;
+    private final MapTracker mapTracker=new MapTracker();
     private final CombatBalance balance=new CombatBalance();
     private int gestureFailures;private boolean compatibleGestures;
     private Runnable saveTactical;
@@ -227,7 +229,7 @@ public class AgentService extends AccessibilityService {
         saveTactical=()->prefs.edit().putString("tactical_v1",android.util.Base64.encodeToString(learner.tactical.snapshot(),2))
             .putString("experts_v1",android.util.Base64.encodeToString(learner.experts.snapshot(),2)).apply();
         learner.checkpoint=()->{if(learner.neuralUpdates%32==0){saveTactical.run();saveBrain();}prefs.edit().putString("combat_net_v1",android.util.Base64.encodeToString(learner.combat.encode(),2)).apply();};
-        strategy=new MatchStrategy(memory);navigation=new Navigation();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
+        strategy=new MatchStrategy(memory);navigation=new Navigation(memory);upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;compatibleGestures=false;balance.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
         towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;recallWatchUntil=0;target=pkg; lastObservation=""; entered=false; policy.reset(); later(350);
@@ -296,9 +298,11 @@ public class AgentService extends AccessibilityService {
             }
         }
         TargetSafety.sanitize(controls,width);
+        mapTracker.stabilize(controls,now);
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=OnlinePolicy.State.from(controls,width);
         learner.tactics.timing.observe(controls,state,now);
+        upgrades.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
         if(MatchPolicy.inMatch(state.stage()) && now<missionUntil)controls.add(new MatchPolicy.Control("MISSION/"+mission,0,0));
@@ -324,6 +328,8 @@ public class AgentService extends AccessibilityService {
             if(trial!=null&&learner.tactics.timing.canProbe(trial.move().control(),now)&&(!TargetSafety.offensive(choice)||!learner.tactics.timing.urgent(now)))choice=trial;
         }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
+        var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||state.enemy()!=null&&state.distance()<.12);
+        if(upgrade!=null)choice=upgrade;
         choice=navigation.steer(choice,controls,state);
         if(choice!=null){act(choice);return;}
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
@@ -383,7 +389,7 @@ public class AgentService extends AccessibilityService {
     private void finished(OnlinePolicy.Choice choice,int session,boolean stick){
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
-        gestureFailures=0;if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);learner.completed(choice,now);strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
+        gestureFailures=0;if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;policy.completed(m,now);learner.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);navigation.completed(m);explorer.completed(choice);balance.completed(choice);
         later(m.name().equals("Regresar a base")?650:Math.max(0,(stick?340:380)-(now-lastCapture)));
     }
     private void failedGesture(int session){
@@ -424,7 +430,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status());
+        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed());
         final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){

@@ -9,6 +9,7 @@ final class CuriousExplorer {
     private Control target,before;
     private final Map<String,Long> blockedUntil=new HashMap<>();
     private long lastPlan;
+    private MapOrientation.Axis orientation;private long orientationAt;
     private int[] previousScene;
     private float dx,dy,actualX,actualY;private long committedUntil;
     private int blocked,steps,mode;
@@ -23,8 +24,9 @@ final class CuriousExplorer {
         var old=memory.read(key);memory.update(key,new OnlinePolicy.Estimate(Math.min(1000000,old.visits()+1),old.value()+.16f*(r-old.value())));
     }
     void observe(List<Control> controls,OnlinePolicy.State state,long now){
-        if(!inMatch(state.stage())){target=null;before=null;pending=false;blocked=steps=0;committedUntil=0;return;}
+        if(!inMatch(state.stage())){target=null;before=null;pending=false;blocked=steps=0;committedUntil=0;orientation=null;orientationAt=0;return;}
         Control self=get(controls,"MAP_SELF");int[] current=scene(controls);
+        var axis=MapOrientation.infer(controls);if(axis!=null&&(orientation==null||orientation.x()*axis.x()+orientation.y()*axis.y()>.55)){orientation=axis;orientationAt=now;}else if(now-orientationAt>4500)orientation=null;
         if(pending){
             double progress=0;boolean moved=false;
             if(self!=null&&before!=null){
@@ -62,6 +64,8 @@ final class CuriousExplorer {
             double q=(c.label().equals("MAP_ENEMY_HERO")?4.0:1.)-d/1200.-.10*Math.log1p(memory.read(cell(c)).visits())+.5*memory.read("encounter/"+cell(c)).value();
             if(q>score){score=q;best=c;}
         }
+        if(best!=null&&best.label().equals("MAP_ENEMY_HERO"))return best;
+        if(hunt&&orientation!=null){Control frontier=MapOrientation.frontier(orientation,self);if(frontier!=null&&distance(frontier,self)>100&&orientation.progress(self)<orientation.length()*.60&&blockedUntil.getOrDefault(cell(frontier),0L)<=now)return frontier;}
         if(best!=null){
             // When only a structure is known, approach the surrounding lane without using the tower itself as a tap target.
             if(best.label().equals("MAP_ENEMY_STRUCTURE")){
@@ -84,7 +88,7 @@ final class CuriousExplorer {
         Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
         if(!inMatch(state.stage())||!joystick(stick))return null;
         if(state.enemy()!=null){target=null;committedUntil=0;return null;}
-        Control self=get(controls,"MAP_SELF");
+        Control self=get(controls,"MAP_SELF","MAP_SELF_HINT");
         boolean edge=self!=null&&(self.x()<140||self.x()>860||self.y()<140||self.y()>860);
         if(edge&&target!=null&&(target.x()<140||target.x()>860||target.y()<140||target.y()>860)){target=null;committedUntil=0;}
         boolean track=target!=null&&target.label().equals("MAP_ENEMY_HERO");
@@ -96,7 +100,8 @@ final class CuriousExplorer {
         }
         if(now>=committedUntil||steps==0||hunt&&!edge&&!committedHunt&&get(controls,"MAP_ENEMY_HERO")!=null){
             target=self==null?null:edge?new Control("MAP_EXPLORE",Math.max(240,Math.min(760,self.x())),Math.max(240,Math.min(760,self.y()))):pickTarget(controls,self,hunt,now);
-            committedHunt=target!=null&&(target.label().equals("MAP_ENEMY_HERO")||target.label().equals("MAP_ENEMY_STRUCTURE"));
+            if(edge&&orientation!=null&&orientation.progress(self)<orientation.length()*.45){Control front=MapOrientation.frontier(orientation,self);if(front!=null&&distance(front,self)>80)target=front;}
+            committedHunt=target!=null&&(target.label().equals("MAP_ENEMY_HERO")||target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"));
             if(target!=null){
                 double d=distance(self,target);if(d<1)return null;
                 dx=(float)((target.x()-self.x())/d);dy=(float)((target.y()-self.y())/d);
@@ -106,6 +111,7 @@ final class CuriousExplorer {
                     int i;try{i=Integer.parseInt(c.label().substring(5));}catch(NumberFormatException e){continue;}
                     var v=memory.read("curiosity/heading/"+i);
                     double q=c.barWidth()+12/Math.sqrt(1+v.visits())+12*v.value();
+                    if(orientation!=null)q+=42*(orientation.x()*c.x()+orientation.y()*c.y())/1000.;
                     if(steps>0)q-=18*Math.max(0,(c.x()*dx+c.y()*dy)/1000.);
                     q+=((i+mode)%16)*.02;
                     if(q>best){best=q;selected=c;}
@@ -119,7 +125,7 @@ final class CuriousExplorer {
             if(d>35){float tx=(float)((target.x()-self.x())/d),ty=(float)((target.y()-self.y())/d);
                 if(track){dx=tx;dy=ty;}else if(tx*dx+ty*dy>.2f){dx=.7f*dx+.3f*tx;dy=.7f*dy+.3f*ty;}}
         }
-        String name=target==null?"Patrullar buscando rivales":target.label().equals("MAP_ENEMY_HERO")?"Buscar rival en minimapa":target.label().equals("MAP_ENEMY_STRUCTURE")?"Avanzar a territorio enemigo":"Buscar contacto en sector";
+        String name=target==null?"Patrullar buscando rivales":target.label().equals("MAP_ENEMY_HERO")?"Buscar rival en minimapa":(target.label().equals("MAP_ENEMY_STRUCTURE")||target.label().equals("MAP_FRONTIER"))?"Avanzar a territorio enemigo":"Buscar contacto en sector";
         return new OnlinePolicy.Choice(new Move(name,stick,dx,dy,560),committedHunt?"hunt":"explore",state);
     }
     void completed(OnlinePolicy.Choice c){pending=c.arm().equals("explore")||c.arm().equals("hunt");if(pending){actualX=c.move().dx();actualY=c.move().dy();}}

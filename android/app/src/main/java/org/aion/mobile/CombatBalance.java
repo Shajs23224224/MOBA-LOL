@@ -15,7 +15,7 @@ final class CombatBalance {
     int offensiveCount(){return offensiveCount;}
     void reset(){recent.clear();combatMs=exploreMs=offensiveCount=0;recallAfter=0;}
     void completed(OnlinePolicy.Choice c){
-        if(!inMatch(c.before().stage())||c.arm().equals("fixed"))return;
+        if(!inMatch(c.before().stage())||(c.arm().equals("fixed")||c.arm().equals("upgrade")))return;
         boolean combat=!c.arm().equals("explore")&&!(c.arm().equals("macro/ROTAR")&&c.before().enemy()==null);
         if(!combat&&!c.move().control().label().matches("JOYSTICK|MOVEMENT JOYSTICK|MOVIMIENTO"))return;
         int ms=Math.max(100,Math.min(620,c.move().duration()));

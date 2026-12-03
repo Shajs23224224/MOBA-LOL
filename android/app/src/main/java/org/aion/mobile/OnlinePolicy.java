@@ -49,7 +49,7 @@ final class OnlinePolicy {
     void completed(Choice action,long now){
         discovery.completed(action,now);
         brain.completed(action);tactics.completed(action,now);
-        if(action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
+        if(action.arm.equals("upgrade") || action.arm.equals("probe") || (action.arm.equals("explore")||action.arm.equals("hunt")) || action.arm.startsWith("macro/")){pending=null;return;}
         pending=action;completedAt=now;
         if(inMatch(action.before.stage) && !action.arm.equals("fixed")){
             recent.addLast(new Recent(action.key(),now));

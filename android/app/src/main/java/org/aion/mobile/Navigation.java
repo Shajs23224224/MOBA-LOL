@@ -11,6 +11,9 @@ final class Navigation {
     private int detourFailures;
     private boolean haveHeading;
     private Control previousMap;
+    private final OnlinePolicy.Memory memory;
+    Navigation(){this(null);}
+    Navigation(OnlinePolicy.Memory memory){this.memory=memory;}
     void completed(Move m){
         moved=(m.dx()!=0 || m.dy()!=0) && (m.control().label().equals("JOYSTICK") || m.control().label().equals("MOVIMIENTO") || m.control().label().equals("MOVEMENT JOYSTICK"));
         if(moved){lastX=m.dx();lastY=m.dy();}
@@ -21,6 +24,13 @@ final class Navigation {
         for(Control c:controls)if(c.label().equals("SCENE") && n<24)samples[n++]=c.barWidth();
         Control map=get(controls,"MAP_SELF");
         if(map!=null&&previousMap!=null&&moved){
+            double mx=map.x()-previousMap.x(),my=map.y()-previousMap.y(),travel=Math.hypot(mx,my);
+            if(memory!=null&&travel<130){
+                String key=MapOrientation.terrainKey(previousMap,MapOrientation.heading(lastX,lastY));var old=memory.read(key);
+                float reward=(float)Math.max(-1,Math.min(1,(mx*lastX+my*lastY)/22.0));
+                if(travel<7)reward=-.8f;
+                memory.update(key,new OnlinePolicy.Estimate(old.visits()+1,old.value()+.22f*(reward-old.value())));
+            }
             stuck=Math.hypot(map.x()-previousMap.x(),map.y()-previousMap.y())<7?stuck+1:0;
             if(stuck>=3&&detour==0){detour=5;side=-side;blockedX=lastX;blockedY=lastY;stuck=0;detourFailures++;}
         }else if(n==24 && moved && previous!=null){
@@ -42,6 +52,7 @@ final class Navigation {
             if(!avoiding&&heading<-.15&&c.barWidth()<10)continue;
             double score=Math.max(-90,Math.min(50,c.barWidth()))*1.6+heading*(state.enemy()!=null?100:65);
             if(c.barWidth()<-25)score-=100;
+            if(memory!=null&&map!=null){var e=memory.read(MapOrientation.terrainKey(map,MapOrientation.heading((float)x,(float)y)));if(e.visits()>0)score+=50*e.value()*Math.min(1,e.visits()/3.0);}
             if(map!=null&&state.enemy()==null){
                 if(map.x()<150)score+=70*x;else if(map.x()>850)score-=70*x;
                 if(map.y()<150)score+=70*y;else if(map.y()>850)score-=70*y;
