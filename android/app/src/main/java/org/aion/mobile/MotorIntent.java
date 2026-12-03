@@ -28,13 +28,38 @@ final class MotorIntent {
     Command pursuit(float dx,float dy,int duration){
         return command(dx,dy,Math.max(420,duration),false);
     }
+    /** Travel is not a sequence of tiny advances. Only extend a learned direction
+     * if the current terrain supports it and health/danger checks passed. */
+    Command travel(float dx,float dy,int requested,List<Control> controls,boolean safe,boolean detour){
+        Command c=command(dx,dy,requested,detour);
+        if(!safe||detour)return c;
+        double norm=Math.hypot(c.x,c.y),alignment=-1;int ground=-100;
+        if(norm<.15)return c;
+        for(Control path:controls)if(path.label().startsWith("PATH/")){
+            double a=(path.x()*c.x+path.y()*c.y)/(1000*norm);
+            if(a>alignment){alignment=a;ground=path.barWidth();}
+        }
+        // The direction is full speed; the interval adapts to local evidence.
+        int duration=alignment>=.88&&ground>=18?1200:alignment>=.8&&ground>=0?900:Math.max(620,c.durationMs);
+        return new Command(c.x,c.y,duration);
+    }
+    static boolean recoverAnchor(List<Control> controls,boolean physicallyHeld,boolean knownMatch){
+        if(!physicallyHeld||!knownMatch||LobbyPolicy.strongMenu(controls))return false;
+        return get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK")==null
+            &&get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO")!=null
+            &&get(controls,"PLAYER","JUGADOR")!=null
+            &&(get(controls,"MAP_SELF")!=null||controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8);
+    }
+    static boolean freshForMovement(long age){return age>=0&&age<=1250;}
+    static boolean freshForAttack(long age){return age>=0&&age<650;}
+    static long renewalBudget(long now,long actionCompleted){return Math.max(0,900-(now-actionCompleted));}
     // Single-stroke fallback: travel quickly to the displaced position and
     // remain close to it for the remainder of the gesture (not a slow drag).
     static float[][] holdTail(float x,float y,float dx,float dy,int duration){
         float distance=(float)Math.hypot(dx,dy);
         if(distance<1||duration<=85)return new float[0][2];
         float px=-dy/distance*4,py=dx/distance*4;
-        int count=Math.min(120,Math.max(2,(int)(distance*(duration/65f-1)/8)));
+        int count=Math.min(512,Math.max(2,(int)(distance*(duration/65f-1)/8)));
         float[][] tail=new float[count+1][2];
         for(int i=0;i<count;i++){float sign=i%2==0?1:-1;tail[i][0]=x+px*sign;tail[i][1]=y+py*sign;}
         tail[count][0]=x;tail[count][1]=y;
