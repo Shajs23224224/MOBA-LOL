@@ -411,7 +411,7 @@ public class AgentService extends AccessibilityService {
             releaseStick();later(90);return;
         }
         // Execute a ready first hit before model search consumes the frame budget.
-        if(!learner.dyrroth.waiting(now)&&!learner.towers.dangerous()){
+        if(!learner.dyrroth.active()&&!learner.towers.dangerous()){
             var opening=learner.tactics.openingAttack(controls,state,now);
             if(opening!=null&&learner.gate.permit(opening,controls,state,now,learner.dyrroth.active(),false)){
                 act(opening,controls,now);return;
@@ -449,12 +449,14 @@ public class AgentService extends AccessibilityService {
                 else if(state.enemy()!=null){
                     var hold=continueMovement(controls,state,now);
                     if(hold!=null){act(hold,controls,now);return;}
-                    releaseStick();report("Dyrroth · verificando efecto");later(90);return;
+                    choice=learner.dyrroth.verificationMovement(controls,state,now);
+                    if(choice==null){releaseStick();report("Dyrroth · verificando efecto");later(90);return;}
                 }
             }
         }
         // Once the rival is in sight, ordinary travel yields to closing distance or a ready basic.
         if(state.enemy()!=null&&choice!=null&&!TargetSafety.offensive(choice)
+                &&!(learner.dyrroth.active()&&choice.move().name().startsWith("Dyrroth ·"))
                 &&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)
                 &&choice.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK")
                 &&!choice.arm().equals("tower/retreat")&&!choice.arm().equals("moveBack")){

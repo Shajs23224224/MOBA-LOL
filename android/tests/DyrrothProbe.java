@@ -51,6 +51,22 @@ final class DyrrothProbe {
         waste.observe(empty,blank,31000,true);
         var unsafe=new OnlinePolicy.Choice(new Move("Habilidad genérica",new Control("SKILL 1",745,415),0,0,90),"skill1",blank);
         check(waste.choose(unsafe,empty,blank,31000,g,n)==null,"generic fallback does not cast without target");
+        check(memory.read("hero/dyrroth/style/2/start/skill2").visits()>0,"observed initiation trains cross-encounter transition");
+        check(memory.read("hero/dyrroth/style/0/skill2/skill2b").visits()>0,"confirmed follow-up trains combo transition");
+        var flowing=new DyrrothTactics(memory);
+        var poke=choose(flowing,g,n,frame(100,40,10,2,7),40000);
+        check(poke!=null&&poke.arm().equals("skill1"),"demonstration-style ranged poke");
+        flowing.completed(poke,40050);
+        var verifying=frame(100,40,10,0,7);
+        var verifyingState=OnlinePolicy.State.from(verifying,1000).tracked(1);
+        var strafe=flowing.verificationMovement(verifying,verifyingState,40100);
+        check(strafe!=null&&Math.abs(strafe.move().dy())>.9,"strafe while confirming, not stand still");
+        flowing.completed(strafe,40110);
+        choose(flowing,g,n,frame(99,32,10,0,7),40320);
+        check(!flowing.waiting(40320),"early follow-up once hit observed");
+        check(memory.read("hero/dyrroth/style/1/start/skill1").visits()>0,"movement never overwrites pending skill outcome");
+        var nextStrafe=flowing.verificationMovement(verifying,verifyingState,40400);
+        check(nextStrafe!=null&&nextStrafe.move().dy()*strafe.move().dy()>.9,"coherent heading across observations");
         // Red secondary resource is explicitly read, not an enemy.
         var bars=BattleRegressionProbe.scene(58,false);check(get(bars,"HUD/RAGE_PERCENT")!=null&&get(bars,"ENEMY")==null,"rage bar semantics");
         System.out.println("Dyrroth: adaptive S2 double cast, defense window, S1, predictive S3, windup, cooldown, attack and persistent outcome OK");
