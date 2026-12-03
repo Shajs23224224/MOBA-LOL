@@ -5,7 +5,7 @@ import java.util.Random;
 
 /** Bounded reward regressor shared across visible combat actions. */
 final class CombatNetwork {
-    static final int INPUT=16,HIDDEN=32,PARAMETERS=(INPUT+1)*HIDDEN+HIDDEN+1;
+    static final int INPUT=16,HIDDEN=64,PARAMETERS=(INPUT+1)*HIDDEN+HIDDEN+1;
     private static final int OUT=(INPUT+1)*HIDDEN;
     final float[] weights=new float[PARAMETERS];
     private int updates;
@@ -52,9 +52,12 @@ final class CombatNetwork {
     }
     byte[] encode(){ByteBuffer b=ByteBuffer.allocate(4*(PARAMETERS+1));b.putInt(updates);for(float w:weights)b.putFloat(w);return b.array();}
     void restore(byte[] saved){
-        if(saved.length!=4*(PARAMETERS+1))return;
-        ByteBuffer b=ByteBuffer.wrap(saved);int n=b.getInt();float[] next=new float[PARAMETERS];
+        int old=(INPUT+1)*32+32+1;
+        if(saved.length!=4*(PARAMETERS+1)&&saved.length!=4*(old+1))return;
+        ByteBuffer b=ByteBuffer.wrap(saved);int n=b.getInt();float[] next=new float[saved.length/4-1];
         for(int i=0;i<next.length;i++){next[i]=b.getFloat();if(!Float.isFinite(next[i]))return;}
-        System.arraycopy(next,0,weights,0,PARAMETERS);updates=n;
+        if(n<0)return;
+        if(next.length==PARAMETERS)System.arraycopy(next,0,weights,0,PARAMETERS);
+        else ModelCapacity.widen(next,weights,INPUT,32,HIDDEN,1);updates=n;
     }
 }

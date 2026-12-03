@@ -4,8 +4,8 @@ import java.util.*;
 
 /** Lightweight online neural appearance head. Learns only from external pseudo-labels, never its predictions. */
 final class OnlineVision {
-    static final int INPUT=8*8*3,HIDDEN=24,MAX=96,VAL=32;
-    private static final int MAGIC=0x41564e31;
+    static final int INPUT=8*8*3,HIDDEN=48,MAX=192,VAL=64;
+    private static final int MAGIC=0x41564e32;
     private final ArrayList<Sample> replay=new ArrayList<>(), validation=new ArrayList<>();
     private final Random random=new Random(73);
     private float[] weights=new float[(INPUT+1)*HIDDEN+HIDDEN+1];
@@ -67,7 +67,7 @@ final class OnlineVision {
         for(var s:replay)(s.label==0?a:b).add(s);
         Metrics baseline=metrics();if(a.size()<16||b.size()<16||baseline.ally<8||baseline.hostile<8)return false;
         attempts++;float[] candidate=weights.clone();
-        for(int i=0;i<96;i++){var bank=i%2==0?a:b;step(candidate,bank.get(random.nextInt(bank.size())));}
+        for(int i=0;i<192;i++){var bank=i%2==0?a:b;step(candidate,bank.get(random.nextInt(bank.size())));}
         Metrics next=metrics(candidate);
         if(eligible(next)&&next.loss+0.0001<baseline.loss&&next.balanced()+.0001>=baseline.balanced()
             &&next.allyRecall+.0001>=baseline.allyRecall&&next.hostileRecall+.0001>=baseline.hostileRecall){
@@ -84,10 +84,12 @@ final class OnlineVision {
     static OnlineVision restore(byte[] bytes)throws IOException{
         OnlineVision model=new OnlineVision();
         try(DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes))){
-            if(in.readInt()!=MAGIC)throw new IOException("vision version");
+            int magic=in.readInt();boolean legacy=magic==0x41564e31;if(magic!=MAGIC&&!legacy)throw new IOException("vision version");
             model.samples=in.readInt();model.accepted=in.readInt();model.attempts=in.readInt();
             if(model.samples<0||model.accepted<0||model.attempts<model.accepted)throw new IOException("vision counts");
-            for(int i=0;i<model.weights.length;i++){float v=in.readFloat();if(!Float.isFinite(v)||Math.abs(v)>20)throw new IOException("vision weights");model.weights[i]=v;}
+            float[] weights=legacy?new float[(INPUT+1)*24+25]:model.weights;
+            for(int i=0;i<weights.length;i++){float v=in.readFloat();if(!Float.isFinite(v)||Math.abs(v)>20)throw new IOException("vision weights");weights[i]=v;}
+            if(legacy)ModelCapacity.widen(weights,model.weights,INPUT,24,HIDDEN,1);
             for(var list:List.of(model.replay,model.validation)){int limit=list==model.replay?MAX:VAL,n=in.readInt();if(n<0||n>2*limit)throw new IOException("vision size");
                 int[] counts=new int[2];
                 for(int i=0;i<n;i++){int label=in.readUnsignedByte();float[] x=new float[INPUT];for(int j=0;j<INPUT;j++)x[j]=in.readFloat();

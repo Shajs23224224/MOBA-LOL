@@ -5,7 +5,7 @@ import java.util.*;
  * entropy regularization and off-policy replay. Only observed movement transitions train it.
  */
 final class ContinuousSAC {
-    static final int D=LearnedDynamics.STATE+1,A=3,IN=LearnedDynamics.STATE+A,H=16,N=H*(IN+1)+H+1;
+    static final int D=2*(LearnedDynamics.STATE+1),A=3,IN=LearnedDynamics.STATE+A,H=32,N=H*(IN+1)+H+1;
     final float[] actor=new float[D*A*2],q1=new float[N],q2=new float[N],t1=new float[N],t2=new float[N];
     int updates;
     private final Random random=new Random(412);
@@ -13,9 +13,9 @@ final class ContinuousSAC {
     ContinuousSAC(){
         for(int i=0;i<H*(IN+1);i++){q1[i]=(random.nextFloat()-.5f)*.32f;q2[i]=(random.nextFloat()-.5f)*.32f;}
         System.arraycopy(q1,0,t1,0,N);System.arraycopy(q2,0,t2,0,N);
-        for(int a=0;a<A;a++)actor[(a+A)*D+D-1]=-1.1f;
+        for(int a=0;a<A;a++)actor[(a+A)*D+LearnedDynamics.STATE]=-1.1f;
     }
-    private static float f(float[] s,int i){return i==D-1?1:s[i];}
+    private static float f(float[] s,int i){return ModelCapacity.feature(s,i);}
     private record Draw(float[] a,float[] epsilon,float[] sigma,float log){}
     private Draw sample(float[] s,boolean deterministic){
         float[] action=new float[A],eps=new float[A],sigma=new float[A];float log=0;

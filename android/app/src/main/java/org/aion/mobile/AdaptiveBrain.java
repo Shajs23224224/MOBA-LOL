@@ -16,7 +16,7 @@ final class AdaptiveBrain {
     private record Provenance(OnlinePolicy.State before,String arm,boolean[] mask,int action,float log){}
     private Provenance proposed,executed;
     int decisions,searches;
-    private static final int MAGIC=0x41425231;
+    private static final int MAGIC=0x41425232;
     OnlinePolicy.Choice select(List<OnlinePolicy.Choice> choices,double[] scores){
         proposed=null;int best=0;
         for(int i=1;i<choices.size();i++)if(scores[i]>scores[best])best=i;
@@ -39,13 +39,28 @@ final class AdaptiveBrain {
             var c=choices.get(pick[a]);proposed=new Provenance(c.before(),c.arm(),mask.clone(),a,(float)Math.log(Math.max(1e-8,p[a])));
             return sac.refine(c);
         }
-        int[] visits=dynamics.search(s,mask,p,actor,32);searches++;
+        int[] visits=dynamics.search(s,mask,p,actor,64);searches++;
         for(int i=0;i<choices.size();i++){
             var c=choices.get(i);if(!supports(c))continue;
-            int a=LearnedDynamics.action(c);scores[i]+=.35*visits[a]/32.0+.30*council.score(s,a);
+            int a=LearnedDynamics.action(c);scores[i]+=.35*visits[a]/64.0+.30*council.score(s,a);
         }
         for(int i=0;i<choices.size();i++)if(scores[i]>scores[best])best=i;
         return sac.refine(choices.get(best));
+    }
+    // Non-sampling planning bonus for hero-specific legal candidates. It never invents new actions.
+    double[] tacticalBonuses(List<OnlinePolicy.Choice> choices){
+        double[] bonus=new double[choices.size()];if(choices.isEmpty()||dynamics.samples()<24)return bonus;
+        float[] s=LearnedDynamics.state(choices.get(0).before());boolean[] legal=new boolean[LearnedDynamics.ACTIONS];
+        for(var c:choices)if(supports(c))legal[LearnedDynamics.action(c)]=true;
+        int[] visits=dynamics.search(s,legal,actor.probabilities(s,legal),actor,64);searches++;
+        for(int i=0;i<choices.size();i++){
+            var c=choices.get(i);if(!supports(c))continue;int a=LearnedDynamics.action(c);
+            if(dynamics.counts[a]<3)continue;
+            var predicted=dynamics.predict(s,a);float confidence=dynamics.counts[a]/(dynamics.counts[a]+12f);
+            // Prefer predicted damage dealt over damage received; confidence gates learned influence.
+            double trade=(s[2]-predicted.next()[2])-(s[1]-predicted.next()[1])*1.5;
+            bonus[i]=confidence*(.32*visits[a]/64+.28*predicted.reward()+.4*trade+.25*council.score(s,a));
+        }return bonus;
     }
     static boolean supports(OnlinePolicy.Choice c){return CombatNetwork.supports(c)||c.arm().startsWith("move")&&c.before().player()!=null&&c.before().goal()!=null;}
     void completed(OnlinePolicy.Choice c){
@@ -53,6 +68,7 @@ final class AdaptiveBrain {
         proposed=null;
         if(MatchPolicy.inMatch(c.before().stage())){
             memory.add(SessionMemory.Kind.TACTIC,c.arm(),c.move().dx(),c.move().dy(),c.move().duration());
+            memory.add(SessionMemory.Kind.MOTOR,c.arm(),ContinuousSAC.motor(c.move()));
             if(c.move().name().contains("Compra"))memory.add(SessionMemory.Kind.ECONOMY,"purchase");
         }
     }
@@ -67,6 +83,10 @@ final class AdaptiveBrain {
             float novelty=(float)Math.min(.15,error/t.length*.5);
             r=LearnedDynamics.clip(r+novelty,-1,1);
         }
+        var forecast=dynamics.predict(s,a);float error=0;for(int k=0;k<t.length;k++)error+=Math.abs(t[k]-forecast.next()[k]);
+        memory.add(SessionMemory.Kind.PREDICTION,c.arm(),forecast.reward(),r);
+        memory.add(SessionMemory.Kind.UNCERTAINTY,c.arm(),error/t.length,Math.abs(r-forecast.reward()));
+        memory.add(SessionMemory.Kind.REWARD,c.arm(),r);
         dynamics.observe(s,a,t,r);actor.valueUpdate(s,t,r);council.train(s,a,t,r);
         if(executed!=null&&executed.before==c.before()&&executed.arm.equals(c.arm())){
             actor.add(new ClippedActor.Sample(s,executed.mask,executed.action,executed.log,r,t));
@@ -79,8 +99,8 @@ final class AdaptiveBrain {
         int i=2*s.length;data[i]=a;data[i+1]=r;data[i+2]=move?1:0;System.arraycopy(motor,0,data,i+3,3);
         memory.add(SessionMemory.Kind.EPISODE,c.arm(),data);
         // Small bounded replay batch, sampled across prior contexts; PPO is never replayed.
-        var past=memory.sample(SessionMemory.Kind.EPISODE,random);
-        if(past!=null&&memory.size(SessionMemory.Kind.EPISODE)>=12)replay(past.data());
+        for(int j=0;j<2;j++){var past=memory.sample(SessionMemory.Kind.EPISODE,random);
+        if(past!=null&&memory.size(SessionMemory.Kind.EPISODE)>=12)replay(past.data());}
         if(dynamics.samples()%16==0)memory.add(SessionMemory.Kind.CHECKPOINT,"model",dynamics.samples(),sac.updates,actor.batches,council.activeRoles());
     }
     private void replay(float[] d){
@@ -106,18 +126,18 @@ final class AdaptiveBrain {
         }catch(IOException e){throw new IllegalStateException(e);}
     }
     boolean restore(byte[] bytes){
-        if(bytes.length<12||bytes.length>4_000_000)return false;
+        if(bytes.length<12||bytes.length>8_000_000)return false;
         CRC32 crc=new CRC32();crc.update(bytes,0,bytes.length-8);
         try{
             var check=new DataInputStream(new ByteArrayInputStream(bytes,bytes.length-8,8));
             if(check.readLong()!=crc.getValue())return false;
             var in=new DataInputStream(new ByteArrayInputStream(bytes,0,bytes.length-8));
-            if(in.readInt()!=MAGIC)return false;
+            int format=in.readInt();boolean legacy=format==0x41425231;if(format!=MAGIC&&!legacy)return false;
             var d=new LearnedDynamics();var p=new ClippedActor();var sc=new ContinuousSAC();var co=new RoleCouncil();
-            read(in,d.w);for(int i=0;i<d.counts.length;i++){d.counts[i]=in.readInt();if(d.counts[i]<0||d.counts[i]>1000000)return false;}
-            read(in,p.actor);read(in,p.critic);p.batches=in.readInt();if(p.batches<0)return false;
-            read(in,sc.actor);read(in,sc.q1);read(in,sc.q2);read(in,sc.t1);read(in,sc.t2);sc.updates=in.readInt();if(sc.updates<0)return false;
-            co.read(in);SessionMemory mem=SessionMemory.read(in);if(in.read()!=-1)return false;
+            if(legacy)ModelCapacity.readWidened(in,d.w,LearnedDynamics.INPUT,24,LearnedDynamics.HIDDEN,LearnedDynamics.OUTPUT);else read(in,d.w);for(int i=0;i<d.counts.length;i++){d.counts[i]=in.readInt();if(d.counts[i]<0||d.counts[i]>1000000)return false;}
+            if(legacy){ModelCapacity.readRows(in,p.actor,ClippedActor.K,11,ClippedActor.D);ModelCapacity.readRows(in,p.critic,1,11,ClippedActor.D);}else{read(in,p.actor);read(in,p.critic);}p.batches=in.readInt();if(p.batches<0)return false;
+            if(legacy){ModelCapacity.readRows(in,sc.actor,ContinuousSAC.A*2,11,ContinuousSAC.D);for(float[] w:new float[][]{sc.q1,sc.q2,sc.t1,sc.t2})ModelCapacity.readWidened(in,w,ContinuousSAC.IN,16,ContinuousSAC.H,1);}else{read(in,sc.actor);read(in,sc.q1);read(in,sc.q2);read(in,sc.t1);read(in,sc.t2);}sc.updates=in.readInt();if(sc.updates<0)return false;
+            co.read(in,legacy);SessionMemory mem=SessionMemory.read(in,legacy);if(in.read()!=-1)return false;
             dynamics=d;actor=p;sac=sc;council=co;memory=mem;return true;
         }catch(IOException|RuntimeException e){return false;}
     }

@@ -5,7 +5,7 @@ import java.util.*;
  * Its predictions are estimates, never substituted for a real observation.
  */
 final class LearnedDynamics {
-    static final int STATE=10, ACTIONS=8, INPUT=STATE+ACTIONS, HIDDEN=24, OUTPUT=STATE+1;
+    static final int STATE=10, ACTIONS=8, INPUT=STATE+ACTIONS, HIDDEN=48, OUTPUT=STATE+1;
     static final int N=(INPUT+1)*HIDDEN+(HIDDEN+1)*OUTPUT;
     final float[] w=new float[N];
     final int[] counts=new int[ACTIONS];
@@ -82,13 +82,13 @@ final class LearnedDynamics {
         Node(float[] s,float r){this.s=s;reward=r;}
         void expand(boolean[] legal,float[] p,int[] counts){
             for(int a=0;a<ACTIONS;a++)
-                if(legal[a]&&counts[a]>=3 && !(s[7]>.5f && s[0]>.60f && a>=2))prior[a]=Math.max(.001f,p[a]);
+                if(legal[a]&&counts[a]>=3 && !(s[7]>.5f && s[0]>.60f && a>=2) && !(s[6]<.5f && a>=2))prior[a]=Math.max(.001f,p[a]);
             expanded=true;
         }
         float value(){return visits==0?0:sum/visits;}
     }
     private float rollout(Node n,boolean[] legal,ClippedActor actor,int depth){
-        if(depth>=3){float v=actor.value(n.s);n.visits++;n.sum+=v;return v;}
+        if(depth>=6){float v=actor.value(n.s);n.visits++;n.sum+=v;return v;}
         if(!n.expanded)n.expand(legal,actor.probabilities(n.s,legal),counts);
         int best=-1;double score=-Double.MAX_VALUE;
         for(int a=0;a<ACTIONS;a++)if(n.prior[a]>0){

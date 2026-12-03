@@ -3,12 +3,12 @@ import java.util.*;
 
 /** Discrete masked PPO. Only actions sampled by this actor are eligible for its on-policy updates. */
 final class ClippedActor {
-    static final int D=LearnedDynamics.STATE+1,K=LearnedDynamics.ACTIONS;
+    static final int D=2*(LearnedDynamics.STATE+1),K=LearnedDynamics.ACTIONS;
     final float[] actor=new float[D*K],critic=new float[D];
     int batches;
     record Sample(float[] state,boolean[] legal,int action,float oldLog,float reward,float[] next){}
     final ArrayList<Sample> batch=new ArrayList<>();
-    private static float feature(float[] x,int i){return i==D-1?1:x[i];}
+    private static float feature(float[] x,int i){return ModelCapacity.feature(x,i);}
     float value(float[] state){
         float v=0;for(int i=0;i<D;i++)v+=critic[i]*feature(state,i);
         return LearnedDynamics.clip(v,-3,3);
@@ -22,7 +22,7 @@ final class ClippedActor {
         if(total>0)for(int a=0;a<K;a++)if(allowed[a])p[a]/=total;
         return p;
     }
-    void add(Sample x){batch.add(x);if(batch.size()>=12)update();}
+    void add(Sample x){batch.add(x);if(batch.size()>=24)update();}
     void update(){
         if(batch.isEmpty())return;
         int n=batch.size();float[] adv=new float[n],target=new float[n];
@@ -32,7 +32,7 @@ final class ClippedActor {
             adv[i]=LearnedDynamics.clip(target[i]-value(t.state),-2,2);
         }
         // Clipped likelihood ratio; oldLog is the actual probability at sampling time.
-        for(int epoch=0;epoch<4;epoch++)for(int k=0;k<n;k++){
+        for(int epoch=0;epoch<8;epoch++)for(int k=0;k<n;k++){
             Sample t=batch.get(k);float[] p=probabilities(t.state,t.legal);
             double ratio=Math.exp(Math.log(Math.max(1e-8,p[t.action]))-t.oldLog);
             boolean clipped=(adv[k]>=0 && ratio>1.2)||(adv[k]<0 && ratio<.8);

@@ -19,6 +19,6 @@ class CombatProbe {
     double sum=0;for(int i=0;i<3000;i++)sum+=model.predict(c)+tactical.preference(c);
     long start=System.nanoTime();
     for(int i=0;i<20000;i++)sum+=model.predict(c)+tactical.preference(c);
-    System.out.printf("parameters=%d score=%.4f -> %.4f mean_us=%.2f checksum=%.1f%n",CombatNetwork.PARAMETERS+Policy.PARAMETERS,before,after,(System.nanoTime()-start)/2e7,sum);
+    System.out.printf("parameters=%d score=%.4f -> %.4f mean_us=%.2f checksum=%.1f%n",CombatNetwork.PARAMETERS+Policy.COMBAT_PARAMETERS,before,after,(System.nanoTime()-start)/2e7,sum);
  }
 }

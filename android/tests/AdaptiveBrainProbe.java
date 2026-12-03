@@ -23,13 +23,13 @@ final class AdaptiveBrainProbe{
             brain.actor.add(new ClippedActor.Sample(s,legal,2,log,.8f,next));
         }
         float after=brain.actor.probabilities(s,legal)[2];
-        check(after>before&&brain.actor.batches==4,"clipped PPO increases favorable action");
+        check(after>before&&brain.actor.batches==2,"clipped PPO increases favorable action");
         var sac=brain.sac;float[] start=sac.recommendation(s);
         for(int i=0;i<100;i++)sac.train(s,new float[]{1,0,.5f},.6f,next);
         float[] learned=sac.recommendation(s);
         check(sac.updates==100&&!Arrays.equals(start,learned),"SAC actor trained");
         for(float x:learned)check(Float.isFinite(x)&&Math.abs(x)<=1,"SAC bounded motor");
-        check(brain.council.activeRoles()==2 && brain.council.score(s,2)>0,"routed agents specialize");
+        check(brain.council.activeRoles()==4 && brain.council.score(s,2)>0,"routed agents specialize");
         for(var kind:SessionMemory.Kind.values())brain.memory.add(kind,"test",.25f);
         var bytes=brain.snapshot();var restored=new AdaptiveBrain();
         check(restored.restore(bytes),"persistent snapshot");check(restored.dynamics.predict(s,2).reward()==plus.reward(),"restore dynamics");

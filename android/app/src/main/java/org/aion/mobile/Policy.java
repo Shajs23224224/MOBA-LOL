@@ -13,6 +13,8 @@ public final class Policy {
     public static final int PARAMETERS = 34628;
     public static final int BYTES = 8 + PARAMETERS * 4 + 32;
     private final float[] w;
+    private Policy secondary;
+    static final int COMBAT_PARAMETERS=2*PARAMETERS;
     private Policy(float[] weights) { w = weights; }
     public static Policy load(InputStream input) throws IOException {
         byte[] data = new byte[BYTES];
@@ -64,19 +66,22 @@ public final class Policy {
         float[] weights=new float[PARAMETERS];
         java.util.Random rnd=new java.util.Random(2038);
         for(int i=0;i<17728;i++)weights[i]=(rnd.nextFloat()-.5f)*.4f;
-        return new Policy(weights);
+        Policy result=new Policy(weights);float[] other=new float[PARAMETERS];
+        for(int i=0;i<17728;i++)other[i]=(rnd.nextFloat()-.5f)*.4f;
+        result.secondary=new Policy(other);return result;
     }
     byte[] snapshot(){
-        ByteBuffer b=ByteBuffer.allocate(4*PARAMETERS);
-        for(float f:w)b.putFloat(f);
+        ByteBuffer b=ByteBuffer.allocate(4*(secondary==null?PARAMETERS:COMBAT_PARAMETERS));
+        for(float f:w)b.putFloat(f);if(secondary!=null)for(float f:secondary.w)b.putFloat(f);
         return b.array();
     }
     void resume(byte[] data){
-        if(data.length!=4*PARAMETERS)return;
+        if(data.length!=4*PARAMETERS&&(secondary==null||data.length!=4*COMBAT_PARAMETERS))return;
         ByteBuffer b=ByteBuffer.wrap(data);
-        float[] next=new float[PARAMETERS];
-        for(int i=0;i<PARAMETERS;i++){next[i]=b.getFloat();if(!Float.isFinite(next[i]))return;}
+        float[] next=new float[data.length/4];
+        for(int i=0;i<next.length;i++){next[i]=b.getFloat();if(!Float.isFinite(next[i]))return;}
         System.arraycopy(next,0,w,0,PARAMETERS);
+        if(secondary!=null){if(next.length==COMBAT_PARAMETERS)System.arraycopy(next,PARAMETERS,secondary.w,0,PARAMETERS);else {System.arraycopy(next,0,secondary.w,0,PARAMETERS);java.util.Random r=new java.util.Random(378);for(int i=0;i<17728;i++)secondary.w[i]+=(r.nextFloat()-.5f)*.002f;}}
     }
     private float[] encode(OnlinePolicy.State s,int action){
         float[] x=new float[256];
@@ -89,7 +94,7 @@ public final class Policy {
     static int family(OnlinePolicy.Choice c){return c.arm().startsWith("move")?0:c.arm().equals("attack")?1:2;}
     double preference(OnlinePolicy.Choice c){
         int a=family(c);float[] y=infer(encode(c.before(),a));
-        return Math.tanh(y[a]+.4*y[3]);
+        double v=Math.tanh(y[a]+.4*y[3]);return secondary==null?v:.5*(v+secondary.preference(c));
     }
     void experience(OnlinePolicy.Choice c,OnlinePolicy.State after,double reward){
         int a=family(c);float[] h=hidden(encode(c.before(),a)),out=outputs(h);
@@ -97,6 +102,7 @@ public final class Policy {
         adjust(h,17923,17987,reward-out[3]);
         float[] target=encode(after,a);
         for(int i=0;i<256;i++)adjust(h,17988+i*64,34372+i,target[i]-out[4+i]);
+        if(secondary!=null)secondary.experience(c,after,reward);
     }
     private void adjust(float[] h,int offset,int bias,double error){
         float step=(float)(.016*Math.max(-1,Math.min(1,error)));

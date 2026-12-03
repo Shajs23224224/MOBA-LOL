@@ -2,7 +2,7 @@ package org.aion.mobile;
 import java.util.*;
 import static org.aion.mobile.MatchPolicy.*;
 
-/** Predict short-horizon closest approach of tracked effects, rank 16 escape headings
+/** Predict short-horizon closest approach of tracked effects, rank 32 escape headings
  * by clearance, walkability, tower safety, and observed outcomes. */
 final class DodgeTactics {
     private record Track(String type,double x,double y,double vx,double vy,double radius,int frames,long time){}
@@ -97,8 +97,8 @@ final class DodgeTactics {
         Risk nearest=risks.stream().min(Comparator.comparingDouble(Risk::time)).orElseThrow();
         String kind=nearest.t.type.substring(7).toLowerCase(Locale.ROOT);
         double best=-100,bx=0,by=0,walkBest=-100,wx=0,wy=0;boolean useDash=false;
-        for(int i=0;i<16;i++){
-            double x=Math.cos(i*Math.PI/8),y=Math.sin(i*Math.PI/8);
+        for(int i=0;i<32;i++){
+            double x=Math.cos(i*Math.PI/16),y=Math.sin(i*Math.PI/16);
             for(int m=0;m<2;m++){
                 boolean dash=m==1;if(dash&&(!dyrroth.mobilityReady(now)||urgency>.38)||!dash&&stick==null)continue;
                 double impact=nearest.t.type.endsWith("PROJECTILE")?Math.max(.12,Math.min(.65,nearest.time)):.65;
@@ -117,7 +117,7 @@ final class DodgeTactics {
         if(best<=-90&&stick!=null){
             // All terrain samples may look obstructed. Try the safest tower-compatible local heading
             // instead of freezing; the next observation can reject it if it makes no progress.
-            for(int i=0;i<16;i++){double x=Math.cos(i*Math.PI/8),y=Math.sin(i*Math.PI/8);
+            for(int i=0;i<32;i++){double x=Math.cos(i*Math.PI/16),y=Math.sin(i*Math.PI/16);
                 if(!tower.safeDirection(x,y,false))continue;
                 double value=0;for(Risk r:risks)value+=Math.hypot(r.t.x-x*.04,r.t.y-y*.04)-r.t.radius;
                 if(value>best){best=value;bx=x;by=y;useDash=false;}

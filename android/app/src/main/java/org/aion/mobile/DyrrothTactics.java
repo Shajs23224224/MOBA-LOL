@@ -127,6 +127,9 @@ final class DyrrothTactics {
         keys.put(c,k);cs.add(c);scores.add(score+.9*e.value()+.18/Math.sqrt(1+e.visits()));
     }
     OnlinePolicy.Choice choose(OnlinePolicy.Choice fallback,List<Control> controls,OnlinePolicy.State s,long now,CombatTactics generic,CombatNetwork net){
+        return choose(fallback,controls,s,now,generic,net,null,null);
+    }
+    OnlinePolicy.Choice choose(OnlinePolicy.Choice fallback,List<Control> controls,OnlinePolicy.State s,long now,CombatTactics generic,CombatNetwork net,AdaptiveBrain brain,TacticalExperts experts){
         if(!active)return fallback;
         if(s.enemy()==null||s.player()==null||!TargetSafety.mayAttack(controls,s))
             return TargetSafety.skill(fallback)?null:fallback;
@@ -144,9 +147,9 @@ final class DyrrothTactics {
         if(ready(2,now)&&phase==0&&d<=.18&&d>=.025)
             add(cs,scores,make(s,2,"skill2","Dyrroth · paso espectral",.13,false),ctx,"dash",1.6+(empowered?.55:0)+(d>.08?.35:0)-(debuff?.9:0));
         if(ready(1,now)&&d<=(empowered?.16:.13))
-            for(double lead:new double[]{.08,.22})add(cs,scores,make(s,1,"skill1","Dyrroth · ráfaga dirigida",lead,false),ctx,"lead"+lead,1.45+(debuff?.75:0)+(empowered?.35:0)-(phase==2?.6:0));
+            for(double lead:new double[]{.08,.22,.05,.15})add(cs,scores,make(s,1,"skill1","Dyrroth · ráfaga dirigida",lead,false),ctx,"lead"+lead,1.45+(debuff?.75:0)+(empowered?.35:0)-(phase==2?.6:0));
         if(ready(3,now)&&d<=.125&&(finish||debuff)&&Math.hypot(vx,vy)<.19){
-            for(double lead:new double[]{.25,.45})add(cs,scores,make(s,3,"skill3","Dyrroth · golpe abismal predictivo",lead,false),ctx,"lead"+lead,1.15+(finish?1.45:0)+(debuff?.65:0)-(phase==2?.8:0));
+            for(double lead:new double[]{.25,.45,.20,.35})add(cs,scores,make(s,3,"skill3","Dyrroth · golpe abismal predictivo",lead,false),ctx,"lead"+lead,1.15+(finish?1.45:0)+(debuff?.65:0)-(phase==2?.8:0));
         }
         Control atk=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
         if(atk!=null&&d<.105&&generic.timing.ready("attack",now)&&now-lastBasic>=230)
@@ -158,7 +161,8 @@ final class DyrrothTactics {
         }
         if(cs.isEmpty())return fallback!=null&&!TargetSafety.offensive(fallback)?fallback:null;
         int best=0;double value=-Double.MAX_VALUE;
-        for(int i=0;i<cs.size();i++){double v=scores.get(i)+.24*net.predict(cs.get(i));if(v>value){best=i;value=v;}}
+        double[] planning=brain==null?new double[cs.size()]:brain.tacticalBonuses(cs);
+        for(int i=0;i<cs.size();i++){double v=scores.get(i)+.24*net.predict(cs.get(i))+planning[i]+(experts==null?0:.24*experts.predict(cs.get(i)));if(v>value){best=i;value=v;}}
         return cs.get(best);
     }
     void completed(OnlinePolicy.Choice c,long now){

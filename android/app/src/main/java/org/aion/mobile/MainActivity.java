@@ -35,13 +35,13 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout layout=new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(24,32,24,32);
         android.widget.ImageView logo=new android.widget.ImageView(this); logo.setImageResource(R.drawable.aion_launcher); logo.setContentDescription("AION"); logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER); int size=(int)(120*getResources().getDisplayMetrics().density+.5f); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size); lp.gravity=android.view.Gravity.CENTER_HORIZONTAL; layout.addView(logo,lp);
-        TextView title=new TextView(this); title.setText("AION | 0.35.0"); title.setTextSize(26); layout.addView(title);
+        TextView title=new TextView(this); title.setText("AION | 0.36.0"); title.setTextSize(26); layout.addView(title);
         TextView target=new TextView(this); target.setText("Cliente autorizado • sesión local"); layout.addView(target);
         button(layout,"SESIÓN AUTÓNOMA",v->startActivity(new Intent(this,SessionActivity.class)));
         button(layout,"ABRIR MOBILE LEGENDS",v->{if(!busy)openMobileLegends();});
         TextView warning=new TextView(this); warning.setText("En Sesión autónoma, elige un cliente propio o expresamente autorizado para iniciar el control y el aprendizaje local."); layout.addView(warning);
         ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
-        TextView detail=new TextView(this); detail.setText("Visión y decisiones locales para Mobile Legends: Bang Bang\nHeap: "+manager.getMemoryClass()+" MB • CPU: "+Runtime.getRuntime().availableProcessors()+" hilos\n869 modelos compactos en la sesión: 128 expertos, 160 roles con cuatro redes y 101 autoencoders.\nPPO, SAC, búsqueda PUCT y 12 bancos de memoria; sin pesos profesionales preentrenados."); layout.addView(detail);
+        TextView detail=new TextView(this); detail.setText("Visión y decisiones locales para Mobile Legends: Bang Bang\nHeap: "+manager.getMemoryClass()+" MB • CPU: "+Runtime.getRuntime().availableProcessors()+" hilos\n1738 módulos compactos especializados: 256 expertos, 320 roles con cuatro redes y 202 autoencoders.\nPPO, SAC, búsqueda PUCT de 64 iteraciones y 24 bancos de memoria; sin pesos profesionales preentrenados."); layout.addView(detail);
         modelButton=button(layout,"Importar pesos .aion",v->pick(1,"application/octet-stream"));
         vectorButton=button(layout,"Importar vector JSON (256)",v->pick(2,"application/json"));
         imageButton=button(layout,"Examinar imagen local",v->pick(3,"image/*"));

@@ -57,7 +57,7 @@ public class AgentService extends AccessibilityService {
         visualSession=session;
         visualFile=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_visual_"+pkg+".bin"));
         OnlineVision model=new OnlineVision();
-        try{if(visualFile.getBaseFile().length()<=300_000)model=OnlineVision.restore(visualFile.readFully());}catch(java.io.IOException ignored){}
+        try{if(visualFile.getBaseFile().length()<=600_000)model=OnlineVision.restore(visualFile.readFully());}catch(java.io.IOException ignored){}
         visualLearning=new VisualLearning(model);savedVisualSamples=model.samples();savedVisualAttempts=model.attempts();
     }
     private void saveVisual(){
@@ -186,7 +186,7 @@ public class AgentService extends AccessibilityService {
     private String lastObservation="";
     private android.widget.TextView badge;
     private void report(String message){
-        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles();
+        if(learner!=null)message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · experiencias "+learner.brain.dynamics.samples()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES;
         status=message;lastObservation=message;
         if(badge!=null)badge.setText("Detener AION");
     }
@@ -222,7 +222,7 @@ public class AgentService extends AccessibilityService {
         };
         learner=new OnlinePolicy(memory);
         brainFile=new android.util.AtomicFile(new java.io.File(getFilesDir(),"aion_brain_"+pkg+".bin"));
-        try{if(brainFile.getBaseFile().length()<=4_000_000)learner.brain.restore(brainFile.readFully());}catch(java.io.IOException ignored){}
+        try{if(brainFile.getBaseFile().length()<=8_000_000)learner.brain.restore(brainFile.readFully());}catch(java.io.IOException ignored){}
         String saved=prefs.getString("combat_net_v1","");
         if(!saved.isEmpty())try{learner.combat.restore(android.util.Base64.decode(saved,2));}catch(IllegalArgumentException ignored){}
         String weights=prefs.getString("tactical_v1","");
@@ -367,7 +367,7 @@ public class AgentService extends AccessibilityService {
         }
         if(learner.dyrroth.active()){
             if(learner.dyrroth.casting(now)){releaseStick();report(learner.dyrroth.status()+" · ejecutando definitiva");later(260);return;}
-            choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat);
+            choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat,learner.brain,learner.experts);
         }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
         if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);

@@ -2,12 +2,12 @@ package org.aion.mobile;
 import java.io.*;
 import java.util.*;
 
-/** 160 routed roles, 4 separate compact networks each, plus 101 observation autoencoders.
- * Together with TacticalExperts' 128 specialists this provides 869 trainable compact models.
+/** 320 routed roles, 4 separate compact networks each, plus 202 observation autoencoders.
+ * Together with TacticalExperts' 256 specialists these are independently trainable compact models.
  * Roles specialize by feasible action family, distance and observed health; no fake evidence.
  */
 final class RoleCouncil {
-    static final int ROLES=160,ENCODERS=101,LATENT=8,H=8,S=LearnedDynamics.STATE;
+    static final int ROLES=320,ENCODERS=202,LATENT=8,H=8,S=LearnedDynamics.STATE;
     static final int INPUT=S+LATENT;
     static final class Net {
         final int in,out,h; final float[] w;
@@ -85,18 +85,28 @@ final class RoleCouncil {
         return family*20+range*4+hp;
     }
     private static int encoder(float[] s){return s[7]<.5||s[4]<.5?100:Math.min(9,(int)(s[0]*10))*10+Math.min(9,(int)(s[1]*10));}
-    private float[] features(float[] s){
-        float[] x=Arrays.copyOf(s,INPUT);System.arraycopy(encoders[encoder(s)].latent(s),0,x,S,LATENT);return x;
+    private static int secondaryRole(float[] s,int family){
+        int range=s[7]<.5?0:Math.min(4,1+(int)(s[0]*4));
+        int hp=s[5]<.5?0:Math.min(3,1+(int)(s[2]*3));
+        return 160+family*20+range*4+hp;
+    }
+    private static int secondaryEncoder(float[] s){return 101+(s[7]<.5||s[5]<.5?100:Math.min(9,(int)(s[0]*10))*10+Math.min(9,(int)(s[2]*10)));}
+    private float[] features(float[] s,int encoder){
+        float[] x=Arrays.copyOf(s,INPUT);System.arraycopy(encoders[encoder].latent(s),0,x,S,LATENT);return x;
     }
     private float score(Role r,float[] x){
         if(r.seen<3)return 0;
         float confidence=r.seen/(r.seen+12f);
         return confidence*(.60f*r.critic.predict(x)[0]+.25f*r.policy.predict(x)[0]-.15f*Math.max(0,r.uncertainty.predict(x)[0]));
     }
-    float score(float[] s,int family){int i=role(s,family);float[] x=features(s);return .8f*score(roles[i],x)+.2f*score(roles[i^1],x);}
+    float score(float[] s,int family){int i=role(s,family),j=secondaryRole(s,family);float[] x=features(s,encoder(s)),y=features(s,secondaryEncoder(s));
+        float a=.8f*score(roles[i],x)+.2f*score(roles[i^1],x),b=.8f*score(roles[j],y)+.2f*score(roles[j^1],y);
+        float weight=.5f*roles[j].seen/(roles[j].seen+8f);return (1-weight)*a+weight*b;}
     void train(float[] s,int family,float[] next,float reward){
-        float[] x=features(s);int i=role(s,family);encoders[encoder(s)].train(s);encoders[encoder(next)].train(next);
+        float[] x=features(s,encoder(s)),y=features(s,secondaryEncoder(s));int i=role(s,family),j=secondaryRole(s,family);encoders[encoder(s)].train(s);encoders[encoder(next)].train(next);
+        encoders[secondaryEncoder(s)].train(s);encoders[secondaryEncoder(next)].train(next);
         train(roles[i],x,s,next,reward,.035f);train(roles[i^1],x,s,next,reward,.010f);
+        train(roles[j],y,s,next,reward,.035f);train(roles[j^1],y,s,next,reward,.010f);
     }
     private void train(Role r,float[] x,float[] s,float[] next,float reward,float rate){
         float value=r.critic.predict(x)[0],error=Math.abs(value-reward)/2;
@@ -109,5 +119,5 @@ final class RoleCouncil {
     }
     int activeRoles(){int n=0;for(Role r:roles)if(r.seen>0)n++;return n;}
     void write(DataOutputStream out)throws IOException{for(Encoder e:encoders)e.write(out);for(Role r:roles)r.write(out);}
-    void read(DataInputStream in)throws IOException{for(Encoder e:encoders)e.read(in);for(Role r:roles)r.read(in);}
+    void read(DataInputStream in,boolean legacy)throws IOException{for(int i=0;i<(legacy?101:ENCODERS);i++)encoders[i].read(in);for(int i=0;i<(legacy?160:ROLES);i++)roles[i].read(in);}
 }

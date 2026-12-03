@@ -40,7 +40,7 @@ jobs:
           java -cp "$RUNNER_TEMP/cognition" CognitionProbe "$RUNNER_TEMP/cognition/state.bin"
       - name: Check autonomous match decisions
         run: |
-          javac --release 17 -d "$RUNNER_TEMP/lab" android/app/src/main/java/org/aion/mobile/{MatchPolicy,OnlinePolicy,Policy,CombatNetwork,SkillDiscovery,MatchStrategy,Navigation,MotorIntent,TacticalExperts,LearnedDynamics,ClippedActor,ContinuousSAC,SessionMemory,RoleCouncil,AdaptiveBrain,MiniMapVision,TargetSafety,CuriousExplorer,CombatTactics,CombatBalance,YoloDecoder,ScreenSemantics,VisualFusion,OnlineVision,BattleVision,CombatTiming,MapOrientation,UpgradeVision,SkillUpgrade,MapTracker,LobbyPolicy,LobbyVision,DyrrothVision,DyrrothTactics,TowerTactics,ActionGate,ThreatVision,DodgeTactics,SiegePlanner,StructureLink}.java android/tests/{MatchPolicyProbe,OnlinePolicyProbe,StrategyProbe,CombatProbe,MotorExpertsProbe,AdaptiveBrainProbe,ExplorationProbe,CombatBalanceProbe,VisionProbe,OnlineVisionProbe,BattleRegressionProbe,TimingProbe,MapUpgradeProbe,TeamVisionProbe,LobbyProbe,DyrrothProbe,LobbySequenceProbe,LobbySelectorProbe,TowerResultProbe,EvasionProbe,SiegeReasoningProbe}.java
+          javac --release 17 -d "$RUNNER_TEMP/lab" android/app/src/main/java/org/aion/mobile/{MatchPolicy,OnlinePolicy,Policy,CombatNetwork,SkillDiscovery,MatchStrategy,Navigation,MotorIntent,TacticalExperts,LearnedDynamics,ClippedActor,ContinuousSAC,SessionMemory,RoleCouncil,AdaptiveBrain,MiniMapVision,TargetSafety,CuriousExplorer,CombatTactics,CombatBalance,YoloDecoder,ScreenSemantics,VisualFusion,OnlineVision,BattleVision,CombatTiming,MapOrientation,UpgradeVision,SkillUpgrade,MapTracker,LobbyPolicy,LobbyVision,DyrrothVision,DyrrothTactics,TowerTactics,ActionGate,ThreatVision,DodgeTactics,SiegePlanner,StructureLink,ModelCapacity}.java android/tests/{MatchPolicyProbe,OnlinePolicyProbe,StrategyProbe,CombatProbe,MotorExpertsProbe,AdaptiveBrainProbe,ExplorationProbe,CombatBalanceProbe,VisionProbe,OnlineVisionProbe,BattleRegressionProbe,TimingProbe,MapUpgradeProbe,TeamVisionProbe,LobbyProbe,DyrrothProbe,LobbySequenceProbe,LobbySelectorProbe,TowerResultProbe,EvasionProbe,SiegeReasoningProbe,CapacityProbe}.java
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.MatchPolicyProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.OnlinePolicyProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.StrategyProbe
@@ -62,6 +62,7 @@ jobs:
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.TowerResultProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.EvasionProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.SiegeReasoningProbe
+          java -cp "$RUNNER_TEMP/lab" org.aion.mobile.CapacityProbe
       - name: Android compile and lint
         run: gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
       - name: APK digest
