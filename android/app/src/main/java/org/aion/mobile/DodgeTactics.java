@@ -12,22 +12,26 @@ final class DodgeTactics {
     private List<Track> tracks=new ArrayList<>();
     private List<Risk> risks=new ArrayList<>();
     private Trial pending;private int hp=-1,attempts,observed;
-    private long lastDodge=-10000;
+    private long lastDodge=-10000,lastThreat=-10000,commitUntil;
+    private int clearFrames,steps,failedProgress;
+    private double committedX,committedY,lastClearance=Double.NaN;
+    private String committedKind="";private Control beforeMap;
+    private boolean moved;private List<Risk> lastRisks=new ArrayList<>();
     private String status="Sin amenaza confirmada";private double urgency=10;
     DodgeTactics(OnlinePolicy.Memory memory){this.memory=memory;}
-    boolean urgent(){return !risks.isEmpty();}
+    boolean urgent(){return !risks.isEmpty()||commitUntil>0&&commitUntil>lastThreat&&clearFrames<2;}
     String status(){return status+" · evasiones "+attempts+"/"+observed;}
     void observe(List<Control> controls,OnlinePolicy.State s,long now){
         risks.clear();urgency=10;
-        if(!inMatch(s.stage())||s.player()==null){tracks.clear();pending=null;hp=-1;lastDodge=-10000;return;}
+        if(!inMatch(s.stage())||s.player()==null){tracks.clear();lastRisks.clear();pending=null;hp=-1;lastDodge=lastThreat=-10000;commitUntil=0;clearFrames=steps=failedProgress=0;beforeMap=null;moved=false;return;}
         Control health=get(controls,"HUD/HP_PERCENT"),origin=get(controls,"THREAT/ORIGIN");if(origin==null)origin=s.player();
         int oldHp=hp;hp=health==null?-1:health.barWidth();double w=s.screenWidth();
-        if(pending!=null&&now-pending.time>=650){
-            if(hp>=0&&pending.hp>=0&&now-pending.time<1800){
-                var e=memory.read(pending.key);float reward=hp>=pending.hp-2?.5f:Math.max(-1,-(pending.hp-hp)/12f);
-                memory.update(pending.key,new OnlinePolicy.Estimate(e.visits()+1,e.value()+.22f*(reward-e.value())));observed++;
-            }pending=null;
+        Control map=get(controls,"MAP_SELF");
+        if(moved&&beforeMap!=null&&map!=null){
+            double delta=Math.hypot(map.x()-beforeMap.x(),map.y()-beforeMap.y());
+            failedProgress=delta<5?failedProgress+1:0;
         }
+        beforeMap=map;moved=false;
         List<Track> next=new ArrayList<>();Set<Track> used=new HashSet<>();
         for(Control c:controls)if(c.label().matches("THREAT/(AREA|LINE|PROJECTILE)")){
             double x=(c.x()-origin.x())/w,y=(c.y()-origin.y())/w,r=Math.max(.006,c.barWidth()/w);
@@ -44,10 +48,28 @@ final class DodgeTactics {
                 time=-(x*vx+y*vy)/v2;if(time<0||time>.85)continue;
                 clearance=Math.hypot(x+vx*time,y+vy*time)-r;
                 if(clearance>.027)continue;
-            }else if(d>r+.045||r>.15||s.enemy()==null&&!(oldHp>=0&&hp>=0&&oldHp-hp>=4)&&!(old!=null&&r>old.radius+.004))continue;
+            }else if(d>r+.045||r>.15||s.enemy()==null&&!(oldHp>=0&&hp>=0&&oldHp-hp>=4)&&!(old!=null&&r>old.radius+.004)&&!(old!=null&&lastRisks.stream().anyMatch(v->v.t.type.equals(c.label())&&Math.hypot(v.t.x-x,v.t.y-y)<.10)))continue;
             risks.add(new Risk(tr,time,clearance));urgency=Math.min(urgency,time);
         }
-        tracks=next;status=urgent()?String.format(Locale.ROOT,"Amenaza estimada %.0f ms",urgency*1000):"Sin amenaza confirmada";
+        tracks=next;
+        if(!risks.isEmpty()){
+            lastThreat=now;lastRisks=new ArrayList<>(risks);clearFrames=0;
+            double clearance=risks.stream().mapToDouble(Risk::clearance).min().orElse(-1);
+            if(Double.isFinite(lastClearance)&&clearance<lastClearance+.003&&now-lastDodge<900)failedProgress++;
+            lastClearance=clearance;
+        }else{
+            clearFrames++;
+            // A single missed frame is not an all-clear. Carry the last observed threat briefly.
+            if(now-lastThreat<650&&now<commitUntil&&clearFrames<2){risks.addAll(lastRisks);urgency=.20;}
+            else if(clearFrames>=2||now-lastThreat>=750){commitUntil=0;steps=0;failedProgress=0;lastClearance=Double.NaN;lastRisks.clear();}
+        }
+        if(pending!=null&&now-pending.time>=650&&(!urgent()||now-pending.time>=2700)){
+            if(hp>=0&&pending.hp>=0){
+                var e=memory.read(pending.key);float reward=hp<pending.hp-2?Math.max(-1,-(pending.hp-hp)/12f):urgent()?-.25f:.5f;
+                memory.update(pending.key,new OnlinePolicy.Estimate(e.visits()+1,e.value()+.22f*(reward-e.value())));observed++;
+            }pending=null;
+        }
+        status=urgent()?String.format(Locale.ROOT,"Amenaza estimada %.0f ms · salida %d",urgency*1000,steps):"Sin amenaza confirmada";
     }
     private double score(double x,double y,double travel,boolean dash,TowerTactics tower,List<Control> controls){
         double min=1;
@@ -70,7 +92,7 @@ final class DodgeTactics {
         return min*10+heading;
     }
     OnlinePolicy.Choice choose(List<Control> controls,OnlinePolicy.State s,long now,DyrrothTactics dyrroth,TowerTactics tower){
-        if(!urgent()||now-lastDodge<140||s.player()==null)return null;
+        if(risks.isEmpty()||now-lastDodge<100||s.player()==null)return null;
         Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
         Risk nearest=risks.stream().min(Comparator.comparingDouble(Risk::time)).orElseThrow();
         String kind=nearest.t.type.substring(7).toLowerCase(Locale.ROOT);
@@ -79,25 +101,41 @@ final class DodgeTactics {
             double x=Math.cos(i*Math.PI/8),y=Math.sin(i*Math.PI/8);
             for(int m=0;m<2;m++){
                 boolean dash=m==1;if(dash&&(!dyrroth.mobilityReady(now)||urgency>.38)||!dash&&stick==null)continue;
-                double travel=dash?.145:.063;
+                double impact=nearest.t.type.endsWith("PROJECTILE")?Math.max(.12,Math.min(.65,nearest.time)):.65;
+                double travel=dash?.13:Math.min(.085,.14*impact);
+                // Long horizon: estimate two consecutive walking segments, but prefer a real escape direction over zig-zag.
+                double continuity=steps>0&&failedProgress<2?.22*(x*committedX+y*committedY):0;
                 double value=score(x,y,travel,dash,tower,controls);
                 if(value<=-90)continue;
                 var e=memory.read("dodge/"+kind+"/"+(dash?"dash":"walk"));
-                value+=.25*e.value()-(dash?.40:0);
+                value+=.25*e.value()-(dash?.40:0)+continuity;
+                if(failedProgress>=2&&x*committedX+y*committedY>.7)value-=.85;
                 if(!dash&&value>walkBest){walkBest=value;wx=x;wy=y;}
                 if(value>best){best=value;bx=x;by=y;useDash=dash;}
+            }
+        }
+        if(best<=-90&&stick!=null){
+            // All terrain samples may look obstructed. Try the safest tower-compatible local heading
+            // instead of freezing; the next observation can reject it if it makes no progress.
+            for(int i=0;i<16;i++){double x=Math.cos(i*Math.PI/8),y=Math.sin(i*Math.PI/8);
+                if(!tower.safeDirection(x,y,false))continue;
+                double value=0;for(Risk r:risks)value+=Math.hypot(r.t.x-x*.04,r.t.y-y*.04)-r.t.radius;
+                if(value>best){best=value;bx=x;by=y;useDash=false;}
             }
         }
         if(best<=-90)return null;
         // A sufficiently clear walk wins even if a dash could produce more clearance.
         if(useDash&&walkBest>=.25){useDash=false;bx=wx;by=wy;}
-        status="Evadir "+kind+" · "+(useDash?"S2":"joystick");
+        committedX=bx;committedY=by;committedKind=kind;
+        // Maintain the escape over several reobservations. Each motor segment is short but the intent persists.
+        commitUntil=now+Math.max(450,Math.min(1100,Math.round(urgency*1000)+500));
+        status="Evadir "+kind+" · "+(useDash?"S2":"joystick")+" · mantener hasta salir";
         if(useDash)return dyrroth.mobility(s,now,(float)bx,(float)by,"skill2dodge","Dyrroth · esquiva con dash");
-        return new OnlinePolicy.Choice(new Move("Esquiva predictiva",stick,(float)bx,(float)by,200),"dodge/"+kind,s);
+        return new OnlinePolicy.Choice(new Move("Esquiva predictiva",stick,(float)bx,(float)by,300),"dodge/"+kind,s);
     }
     void completed(OnlinePolicy.Choice c,long now){
         boolean dash=c.arm().equals("skill2dodge");if(!dash&&!c.arm().startsWith("dodge/"))return;
         String k=dash?"dodge/"+(risks.isEmpty()?"unknown":risks.get(0).t.type.substring(7).toLowerCase(Locale.ROOT))+"/dash":c.arm()+"/walk";
-        if(pending==null)pending=new Trial(k,hp,now);attempts++;lastDodge=now;
+        if(pending==null)pending=new Trial(k,hp,now);attempts++;lastDodge=now;steps++;moved=!dash;
     }
 }

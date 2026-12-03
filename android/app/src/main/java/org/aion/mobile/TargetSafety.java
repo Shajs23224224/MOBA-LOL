@@ -7,10 +7,14 @@ final class TargetSafety {
     static boolean context(String label){return label.startsWith("LEARNED/")||label.startsWith("TEXT/")||label.startsWith("YOLO/")||label.startsWith("VISUAL_OBJECT/")||label.startsWith("HUD/")||label.startsWith("MISSION/");}
     static boolean ally(String label){return !context(label)&&label.matches(".*(ALLY|ALLIED|ALIAD|AMIG|FRIENDLY|OWN TOWER|OWN TURRET).*");}
     static boolean explicitEnemy(String label){return !context(label)&&!ally(label)&&label.matches(".*(ENEMY|ENEMIG|HOSTILE).*");}
-    static boolean turret(String label){return label.matches(".*(TORRE|TOWER|TURRET|NEXUS|NEXO|STRUCTURE).*");}
+    static boolean turret(String label){return label.matches(".*(TORRE|TOWER|TURRET|NEXUS|NEXO|STRUCTURE|CORE|NUCLEO).*")&&!label.matches(".*(OBSTACLE|OBSTACULO|WALL|MURO|ROCA|ROCK).*");}
+    static boolean mapStructure(Control c){return c!=null&&c.label().matches("MAP_ENEMY_(STRUCTURE|CORE)");}
+    static boolean hostileStructure(Control c,List<Control> controls,int w){
+        return c!=null&&c.label().matches("ENEMY (TURRET|TOWER|NEXUS|CORE|STRUCTURE)|TORRE ENEMIGA|NEXO ENEMIGO|NUCLEO ENEMIGO")&&visibleHostile(c,controls,w);
+    }
     static boolean near(Control a,Control b,int width){return Math.abs(a.x()-b.x())<width*.025&&Math.abs(a.y()-b.y())<width*.017;}
     static boolean visibleHostile(Control c,List<Control> controls,int width){
-        if(c==null||c.label().startsWith("MAP_")||!explicitEnemy(c.label()))return false;
+        if(c==null||c.label().startsWith("MAP_")||!explicitEnemy(c.label())||c.label().matches(".*(WALL|ROCK|OBSTACLE|OBSTACULO|MURO|ROCA).*"))return false;
         for(Control a:controls)if(!a.label().startsWith("MAP_")&&ally(a.label())&&near(a,c,width))return false;
         return true;
     }

@@ -12,17 +12,17 @@ final class ActionGate {
     private long lastTravel=-60000;
     void completed(OnlinePolicy.Choice c,long now){
         if(c.arm().equals("skill2travel")){lastTravel=now;walking=0;}
-        else if(c.arm().equals("hunt")||c.arm().equals("explore"))walking=Math.min(6,walking+1);
+        else if(c.arm().equals("hunt")||c.arm().equals("explore")||c.arm().equals("siege/route"))walking=Math.min(6,walking+1);
         else walking=0;
     }
     OnlinePolicy.Choice travel(OnlinePolicy.Choice c,List<Control> controls,OnlinePolicy.State s,long now,DyrrothTactics hero,TowerTactics tower,boolean danger){
         if(c==null||danger||s.enemy()!=null||s.player()==null||walking<3||now-lastTravel<16000||!hero.mobilityReady(now)
-            ||!c.arm().matches("hunt|explore")||!tower.safeDirection(c.move().dx(),c.move().dy(),true))return null;
+            ||!c.arm().matches("hunt|explore|siege/route")||!tower.safeDirection(c.move().dx(),c.move().dy(),true))return null;
         Control self=get(controls,"MAP_SELF"),hp=get(controls,"HUD/HP_PERCENT");
         if(self==null||hp==null||hp.barWidth()<70)return null;
         boolean map=false,clear=false;
         for(Control t:controls){
-            if(t.label().equals("MAP_ENEMY_HERO")||t.label().equals("MAP_ENEMY_STRUCTURE")){
+            if(t.label().equals("MAP_ENEMY_HERO")||TargetSafety.mapStructure(t)){
                 map=true;if(Math.hypot(t.x()-self.x(),t.y()-self.y())<300)return null;
             }
             if(t.label().startsWith("PATH/")&&t.barWidth()>22&&(t.x()*c.move().dx()+t.y()*c.move().dy())/1000.>.92)clear=true;

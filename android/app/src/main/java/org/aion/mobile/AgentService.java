@@ -294,7 +294,7 @@ public class AgentService extends AccessibilityService {
         if(!focused()){stop("El cliente perdió el foco.");return;}
         long now=SystemClock.uptimeMillis();
         int width=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels;
-        if(towerLabel!=null && now-towerSeen<1350){
+        if(towerLabel!=null && !towerTeam.equals("UNKNOWN") && now-towerSeen<1350){
             for(int i=0;i<controls.size();i++){
                 MatchPolicy.Control c=controls.get(i);
                 if(c.label().equals("ENEMY") && Math.abs(c.x()-towerLabel.centerX())<width*.035
@@ -308,9 +308,10 @@ public class AgentService extends AccessibilityService {
         if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
         TargetSafety.sanitize(controls,width);
         mapTracker.stabilize(controls,now);
+        learner.structures.fuse(controls,width,now);
         int redTowers=0,redBars=0;
         for(MatchPolicy.Control c:controls){
-            if(c.label().equals("MAP_ENEMY_STRUCTURE"))redTowers++;
+            if(TargetSafety.mapStructure(c))redTowers++;
             if(TargetSafety.visibleHostile(c,controls,width))redBars++;
         }
         MatchPolicy.Control mapSelf=MatchPolicy.get(controls,"MAP_SELF");
@@ -323,6 +324,7 @@ public class AgentService extends AccessibilityService {
         learner.towers.observe(controls,state,now);
         learner.gate.observe(controls,state,now);
         learner.dodge.observe(controls,state,now);
+        learner.siege.observe(controls,state,now);
         upgrades.observe(controls,state,now);
         enemies=0;
         for(MatchPolicy.Control c:controls)if(c.label().equals("ENEMY"))enemies++;
@@ -349,6 +351,11 @@ public class AgentService extends AccessibilityService {
         // Emergency decisions precede combo planning; no curiosity or upgrades can override a dodge.
         var evasion=learner.dodge.choose(controls,state,now,learner.dyrroth,learner.towers);
         if(evasion!=null&&now-lastCapture<650&&learner.gate.permit(evasion,controls,state,now,learner.dyrroth.active(),evasion.arm().equals("skill2dodge"))){act(evasion);return;}
+        if(learner.dodge.urgent()){
+            var escape=learner.towers.guard(null,controls,state,now);
+            if(escape!=null&&escape.arm().equals("tower/retreat")&&learner.gate.permit(escape,controls,state,now,learner.dyrroth.active(),false)){act(escape);return;}
+            releaseStick();later(90);return;
+        }
         MatchPolicy.Move baseline=policy.decide(controls,now);
         OnlinePolicy.Choice micro=learner.choose(baseline,controls,state,now);
         OnlinePolicy.Choice macro=strategy.choose(micro,controls,state,now);
@@ -363,6 +370,14 @@ public class AgentService extends AccessibilityService {
             choice=learner.dyrroth.choose(choice,controls,state,now,learner.tactics,learner.combat);
         }
         if(TargetSafety.skill(choice)&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now)))choice=null;
+        if(choice==null&&state.enemy()!=null&&!learner.tactics.retreat(now))choice=learner.tactics.engage(null,controls,state,now);
+        if(state.enemy()==null&&!learner.tactics.retreat(now)&&(choice==null||!choice.arm().equals("fixed")&&!TargetSafety.offensive(choice))){
+            var route=learner.siege.plan(controls,state,learner.towers,now);
+            if(route!=null)choice=route;
+            if(learner.tactics.timing.ready("attack",now)){
+                var farm=learner.siege.farm(controls,state,learner.towers,now);if(farm!=null)choice=farm;
+            }
+        }
         if(TargetSafety.offensive(choice)&&!TargetSafety.mayAttack(controls,state))choice=explorer.plan(controls,state,now);
         choice=learner.towers.guard(choice,controls,state,now);
         var upgrade=upgrades.choose(controls,state,now,learner.tactics.retreat(now)||learner.tactics.threatened(now)||learner.towers.dangerous()||learner.dodge.urgent()||state.enemy()!=null&&state.distance()<.12,learner.dyrroth.active());
@@ -371,7 +386,8 @@ public class AgentService extends AccessibilityService {
         // Recheck final steering: an obstacle detour must not send us into tower range.
         choice=learner.towers.guard(choice,controls,state,now);
         if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),choice.arm().equals("skill2escape")&&learner.tactics.retreat(now))){
-            choice=state.enemy()==null?explorer.plan(controls,state,now):null;
+            choice=state.enemy()==null?learner.siege.plan(controls,state,learner.towers,now):learner.tactics.engage(null,controls,state,now);
+            if(choice==null&&state.enemy()==null)choice=explorer.plan(controls,state,now);
             choice=learner.towers.guard(choice,controls,state,now);
             if(choice!=null&&!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false))choice=null;
         }
@@ -379,6 +395,13 @@ public class AgentService extends AccessibilityService {
         if(travel!=null&&now-lastCapture<650&&learner.gate.permit(travel,controls,state,now,learner.dyrroth.active(),true)){act(travel);return;}
         // A late OCR/model result must not dispatch an offensive touch against a stale frame.
         if(choice!=null&&TargetSafety.offensive(choice)&&now-lastCapture>=650)choice=null;
+        if(choice==null&&state.enemy()==null&&!learner.tactics.retreat(now)){
+            choice=learner.siege.plan(controls,state,learner.towers,now);
+            if(choice==null)choice=explorer.plan(controls,state,now);
+            choice=navigation.steer(choice,controls,state);
+            choice=learner.towers.guard(choice,controls,state,now);
+            if(choice!=null&&(TargetSafety.offensive(choice)||!learner.gate.permit(choice,controls,state,now,learner.dyrroth.active(),false)))choice=null;
+        }
         if(choice!=null){act(choice);return;}
         String detected=MatchPolicy.inMatch(state.stage())?"MLBB activo":"Esperando controles";
         detected+=" · joystick "+(MatchPolicy.get(controls,"JOYSTICK")==null?"no":"sí");
@@ -597,7 +620,7 @@ public class AgentService extends AccessibilityService {
             builder.addStroke(new GestureDescription.StrokeDescription(path,2,m.duration()));
         }
         GestureDescription gesture=builder.build();
-        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
+        report(m.name()+" · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
         final int remaining=holdMs;
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){

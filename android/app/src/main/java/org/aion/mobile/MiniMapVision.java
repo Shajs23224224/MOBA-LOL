@@ -52,11 +52,16 @@ final class MiniMapVision {
         byte[] mask=new byte[rgb.length];for(int i=0;i<rgb.length;i++)mask[i]=(byte)color(rgb[i]);
         List<Component> red=components(mask,w,h,1),blue=components(mask,w,h,2),green=components(mask,w,h,3);
         int allies=0,hostiles=0;
-        for(Component c:blue)if(tower(c,h)){allies++;out.add(marker("MAP_ALLY_STRUCTURE",c,w,h));}
-        for(Component c:red)if(tower(c,h)||enemyPortrait(c,h)){
+        for(Component c:blue)if(core(c,w,h)){allies++;out.add(marker("MAP_ALLY_CORE",c,w,h));}
+        else if(tower(c,h)){allies++;out.add(marker("MAP_ALLY_STRUCTURE",c,w,h));}
+        for(Component c:red)if(core(c,w,h)){hostiles++;out.add(marker("MAP_ENEMY_CORE",c,w,h));}
+        else if(tower(c,h)||enemyPortrait(c,h)){
             hostiles++;
             out.add(marker(enemyPortrait(c,h)?"MAP_ENEMY_HERO":"MAP_ENEMY_STRUCTURE",c,w,h));
         }
+        // Components of the large core icon must not become extra nearby turrets.
+        ArrayList<Control> cores=new ArrayList<>();for(Control c:out)if(c.label().endsWith("_CORE"))cores.add(c);
+        out.removeIf(c->c.label().endsWith("_STRUCTURE")&&cores.stream().anyMatch(k->k.label().contains("ENEMY")==c.label().contains("ENEMY")&&Math.hypot(k.x()-c.x(),k.y()-c.y())<48));
         if(hostiles+allies<4||allies<1||hostiles<1)return Collections.emptyList();
         Component self=null;double quality=-1;
         for(Component c:green)if((portrait(c,h)||edgePortrait(c,w,h))&&selfRing(c)){
@@ -70,14 +75,43 @@ final class MiniMapVision {
             out.removeIf(c->Math.hypot(c.x()-me.x(),c.y()-me.y())<75);
             out.add(me);
         }
+        // Tile costs are soft observations: black/dark rock is expensive, road/base/river are cheaper.
+        // Team markers do not become terrain or direct taps.
+        for(int gy=0;gy<18;gy++)for(int gx=0;gx<18;gx++){
+            int n=0,blocked=0;
+            for(int yy=gy*h/18;yy<(gy+1)*h/18;yy+=2)for(int xx=gx*w/18;xx<(gx+1)*w/18;xx+=2){
+                int p=rgb[yy*w+xx],r=p>>16&255,g=p>>8&255,b=p&255;
+                if(mask[yy*w+xx]!=0)continue;n++;
+                if(g<79&&b<96&&r<75)blocked++;
+            }
+            if(n>=4)out.add(new Control("MAP_TERRAIN",(gx*1000+500)/18,(gy*1000+500)/18,Math.round(100f*blocked/n)));
+        }
+        // A wave requires at least two compact, nearby colored dots, away from portraits and towers.
+        for(int k=1;k<=2;k++){
+            List<Component> team=k==1?red:blue;ArrayList<Control> dots=new ArrayList<>();
+            for(Component c:team)if(c.width>=2&&c.height>=2&&c.width<=h*.038&&c.height<=h*.038&&c.area>=5&&c.area<h*h*.0011){
+                Control d=marker(k==1?"MAP_ENEMY_WAVE":"MAP_ALLY_WAVE",c,w,h);
+                boolean near=false;for(Control q:out)if(!q.label().equals("MAP_TERRAIN")&&Math.hypot(q.x()-d.x(),q.y()-d.y())<60)near=true;
+                if(!near)dots.add(d);
+            }
+            for(Control a:dots)for(Control b:dots)if(a!=b&&Math.hypot(a.x()-b.x(),a.y()-b.y())<80){
+                out.add(new Control(a.label(),(a.x()+b.x())/2,(a.y()+b.y())/2));break;
+            }
+        }
         return out;
+    }
+    private static boolean core(Component c,int w,int h){
+        double x=c.x/(double)w,y=c.y/(double)h;
+        boolean corner=x>.72&&y<.24||x<.28&&y>.72;
+        return corner&&c.width>=h*.08&&c.width<=h*.17&&c.height>=h*.04&&c.height<=h*.09
+            &&c.width>=c.height*1.35&&c.area>=h*h*.0018&&c.area<=h*h*.008;
     }
     // A green portrait outline, not a green buff dot or rectangular terrain/UI marker.
     private static boolean selfRing(Component c){return c.rim>=.70&&c.core<=.12&&c.sectors>=8;}
     private static boolean enemyPortrait(Component c,int h){return portrait(c,h)&&c.rim>=.62&&c.core<=.18&&c.sectors>=7;}
     private static boolean tower(Component c,int h){
-        return c.width>=h*.032&&c.width<=h*.095&&c.height>=h*.035&&c.height<=h*.105&&
-            c.area>=h*h*.00065&&c.area<=h*h*.004&&!enemyPortrait(c,h);
+        return c.width>=h*.032&&c.width<=h*.095&&c.height>=h*.052&&c.height<=h*.105&&
+            c.width<=c.height*1.15&&c.area>=h*h*.00065&&c.area<=h*h*.004&&!enemyPortrait(c,h);
     }
     private static boolean edgePortrait(Component c,int w,int h){
         boolean corner=(c.x<w*.16||c.x>w*.84)&&(c.y<h*.16||c.y>h*.84);

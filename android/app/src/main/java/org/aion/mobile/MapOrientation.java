@@ -9,9 +9,12 @@ final class MapOrientation {
         double length(){return Math.hypot(enemyX-allyX,enemyY-allyY);}
     }
     static Axis infer(List<Control> controls){
+        Control ac=get(controls,"MAP_ALLY_CORE"),ec=get(controls,"MAP_ENEMY_CORE");
+        if(ac!=null&&ec!=null){double dx=ec.x()-ac.x(),dy=ec.y()-ac.y(),len=Math.hypot(dx,dy);
+            if(len>400)return new Axis((float)(dx/len),(float)(dy/len),ac.x(),ac.y(),ec.x(),ec.y());}
         double ax=0,ay=0,ex=0,ey=0;int a=0,e=0;
-        for(Control c:controls)if(c.label().equals("MAP_ALLY_STRUCTURE")){ax+=c.x();ay+=c.y();a++;}
-            else if(c.label().equals("MAP_ENEMY_STRUCTURE")){ex+=c.x();ey+=c.y();e++;}
+        for(Control c:controls)if(c.label().equals("MAP_ALLY_STRUCTURE")||c.label().equals("MAP_ALLY_CORE")){ax+=c.x();ay+=c.y();a++;}
+            else if(c.label().equals("MAP_ENEMY_STRUCTURE")||c.label().equals("MAP_ENEMY_CORE")){ex+=c.x();ey+=c.y();e++;}
         if(a<2||e<2)return null;ax/=a;ay/=a;ex/=e;ey/=e;
         double dx=ex-ax,dy=ey-ay,len=Math.hypot(dx,dy);
         if(len<170)return null;return new Axis((float)(dx/len),(float)(dy/len),ax,ay,ex,ey);
