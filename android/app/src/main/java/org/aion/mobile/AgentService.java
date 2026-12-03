@@ -403,7 +403,20 @@ public class AgentService extends AccessibilityService {
             if(escape!=null&&escape.arm().equals("tower/retreat")&&learner.gate.permit(escape,controls,state,now,learner.dyrroth.active(),false)){act(escape);return;}
             releaseStick();later(90);return;
         }
+        // Execute a ready first hit before model search consumes the frame budget.
+        if(!learner.dyrroth.waiting(now)&&!learner.towers.dangerous()){
+            var opening=learner.tactics.openingAttack(controls,state,now);
+            if(opening!=null&&learner.gate.permit(opening,controls,state,now,learner.dyrroth.active(),false)){
+                act(opening);return;
+            }
+        }
         MatchPolicy.Move baseline=policy.decide(controls,now);
+        if(baseline==null&&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
+            var departure=navigation.leaveSpawn(controls,state,learner.towers);
+            if(departure!=null&&learner.gate.permit(departure,controls,state,now,learner.dyrroth.active(),false)){
+                act(departure);return;
+            }
+        }
         // The Dyrroth planner already evaluates predictive combat candidates. Avoid a duplicate search.
         OnlinePolicy.Choice micro=learner.dyrroth.active()&&state.enemy()!=null&&!learner.tactics.retreat(now)?
             learner.tactics.engage(null,controls,state,now):learner.choose(baseline,controls,state,now);

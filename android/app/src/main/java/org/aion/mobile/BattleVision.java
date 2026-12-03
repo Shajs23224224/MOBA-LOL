@@ -32,6 +32,17 @@ final class BattleVision {
             if(dark(rgb[Math.max(0,y-1)*w+x])||dark(rgb[Math.min(h-1,y+1)*w+x]))bounded++;
         return bounded>=tail*.65;
     }
+    private static boolean hasEmptyHealthTrack(Bar bar,int[] pixels,int width){
+        int run=0;
+        for(int x=bar.right+1;x<Math.min(width,bar.right+width/32);x++){
+            int p=pixels[bar.y()*width+x],r=p>>16&255,g=p>>8&255,b=p&255;
+            if(Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<=12&&r>=25&&r<=85){
+                if(++run>=5)return true;
+            }else if(x>bar.right+3)return false;
+            else run=0;
+        }
+        return false;
+    }
     static List<Control> scan(int[] rgb,int w,int h,int sw,int sh){
         ArrayList<Control> out=new ArrayList<>();if(w<200||h<90||rgb.length!=w*h)return out;
         ArrayList<Bar> bars=new ArrayList<>();
@@ -100,12 +111,16 @@ final class BattleVision {
                 // rather than accepting a weak dark background alone.
                 boolean body=player!=null&&b.y()-player.y()>h*.035&&b.y()-player.y()<h*.22
                     &&Math.abs(b.x()-player.x())<w*.057;
+                boolean framed=both>=Math.max(2,n*.80);
+                // Compact orange item badges can travel above allied heroes. A short
+                // hostile fill needs a framed bar or an independently verified track.
+                if(!compact&&b.width()<w*.021&&!framed)continue;
                 if(body){
                     // Avatar clothing has uneven borders; in the overlapping body region
                     // demand a thin, contiguous bar with a dark frame on both edges.
                     int solid=0;
                     for(int x=b.left;x<=b.right;x++)if(color(rgb[b.y()*w+x])==2)solid++;
-                    if(!compact&&(both<Math.max(3,n*.85)||solid<b.width()*.90||b.bottom-b.top>3))continue;
+                    if(!compact&&(both<Math.max(3,n*.85)||solid<b.width()*.90||b.bottom-b.top>3&&(!hasEmptyHealthTrack(b,rgb,w)||b.width()<w*.03)))continue;
                 }
             }
             out.add(new Control(compact?"ENEMY MINION":b.team==2?"ENEMY":"ALLY",b.x()*sw/w,b.y()*sh/h,Math.max(1,b.width()*384/w)));

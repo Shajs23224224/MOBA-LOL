@@ -35,8 +35,20 @@ final class BattleRegressionProbe {
         rect(segmented,768,570,115,614,120,0xff181818);
         for(int x=571;x<=610;x+=7)rect(segmented,768,x,116,x+4,119,0xffe93636);
         check(get(BattleVision.scan(segmented,768,346,768,346),"ENEMY")!=null,"segmented hostile track outside center");
+        var opener=t.openingAttack(uncertain,middle,3000);
+        check(opener!=null&&opener.arm().equals("attack"),"first contact issues a basic before search");
+
+        int[] overlap=new int[768*346];Arrays.fill(overlap,0xff688b58);
+        rect(overlap,768,360,130,423,136,0xff171717);
+        rect(overlap,768,361,131,417,135,0xff64da24);
+        rect(overlap,768,387,152,445,158,0xff191919);
+        rect(overlap,768,388,153,428,157,0xffda2727);
+        rect(overlap,768,429,153,443,157,0xff414141);
+        check(get(BattleVision.scan(overlap,768,346,768,346),"ENEMY")!=null,"framed hostile health track overlapping own avatar");
         var retreat=new OnlinePolicy.Choice(new Move("Retirada",get(close,"JOYSTICK"),-1,0,500),"moveBack",sc);
         check(t.engage(retreat,close,sc,3000).arm().equals("attack"),"counterattack rather than avoid");
+        t.completed(opener,3000);
+        check(t.openingAttack(uncertain,middle,3100)==null,"opener leaves time for combo");
         var low=scene(13,false);t.track(low,1536,3700);t.track(low,1536,4400);
         check(t.retreat(4400),"confirmed critical health");
         var edge=ExplorationProbe.scene(50,900);var es=OnlinePolicy.State.from(edge,1000);

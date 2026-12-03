@@ -87,6 +87,13 @@ final class CombatTactics {
         }
         return a.startsWith("move")?(d>range("attack",.14f)?.18:d<range("attack",.11f)?-.12:0):0;
     }
+    OnlinePolicy.Choice openingAttack(List<Control> controls,OnlinePolicy.State state,long now){
+        if(state.enemy()==null||state.player()==null||now-lastAttack<1100||retreat(now)
+                ||state.distance()>TargetSafety.basicReach(controls,state)||!ready("attack",now)
+                ||!TargetSafety.visibleHostile(state.enemy(),controls,state.screenWidth()))return null;
+        Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
+        return attack==null?null:new OnlinePolicy.Choice(new Move("Atacar al entrar en alcance",attack,0,0,80),"attack",state);
+    }
     OnlinePolicy.Choice engage(OnlinePolicy.Choice preferred,List<Control> controls,OnlinePolicy.State s,long now){
         if(s.enemy()==null||s.player()==null||retreat(now))return preferred;
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");

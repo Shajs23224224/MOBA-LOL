@@ -9,7 +9,7 @@ final class Navigation {
     private int stuck,detour,side=1,detourFailures,frame;
     private float lastX,lastY,blockedX,blockedY,lastHeadingX,lastHeadingY;
     private boolean moved,haveHeading;
-    private Control previousMap;
+    private Control previousMap,alliedCore,enemyCore;
     private final int[] avoidUntil=new int[16];
     private final OnlinePolicy.Memory memory;
     SpatialWorld world;
@@ -20,7 +20,10 @@ final class Navigation {
         if(moved){lastX=m.dx();lastY=m.dy();}
     }
     void observe(List<Control> controls,OnlinePolicy.State state){
-        if(!inMatch(state.stage())){previous=null;previousMap=null;moved=false;stuck=detour=frame=0;haveHeading=false;Arrays.fill(avoidUntil,0);return;}
+        if(!inMatch(state.stage())){previous=null;previousMap=alliedCore=enemyCore=null;moved=false;stuck=detour=frame=0;haveHeading=false;Arrays.fill(avoidUntil,0);return;}
+        Control ally=get(controls,"MAP_ALLY_CORE"),enemy=get(controls,"MAP_ENEMY_CORE");
+        if(ally!=null)alliedCore=ally;
+        if(enemy!=null)enemyCore=enemy;
         int[] samples=new int[24];int n=0;
         for(Control c:controls)if(c.label().equals("SCENE")&&n<24)samples[n++]=c.barWidth();
         Control map=get(controls,"MAP_SELF");
@@ -85,6 +88,17 @@ final class Navigation {
         if(map==null)return new double[]{0,0};
         double x=map.x()<155?1:map.x()>845?-1:0,y=map.y()<135?1:map.y()>865?-1:0;
         double n=Math.hypot(x,y);return n==0?new double[]{0,0}:new double[]{x/n,y/n};
+    }
+    OnlinePolicy.Choice leaveSpawn(List<Control> controls,OnlinePolicy.State state,TowerTactics tower){
+        if(!inMatch(state.stage())||state.player()==null||state.enemy()!=null||tower.dangerous())return null;
+        Control self=get(controls,"MAP_SELF"),core=get(controls,"MAP_ALLY_CORE"),hp=get(controls,"HUD/HP_PERCENT");
+        if(core==null)core=alliedCore;
+        if(self==null||core==null||hp==null||hp.barWidth()<80||Math.hypot(self.x()-core.x(),self.y()-core.y())>=150)return null;
+        var route=new ArrayList<>(controls);
+        if(get(route,"MAP_ALLY_CORE")==null)route.add(core);
+        if(enemyCore!=null&&get(route,"MAP_ENEMY_CORE")==null)route.add(enemyCore);
+        var step=steer(null,route,state,tower);
+        return step!=null&&tower.safeDirection(step.move().dx(),step.move().dy(),false)?step:null;
     }
     OnlinePolicy.Choice steer(OnlinePolicy.Choice c,List<Control> controls,OnlinePolicy.State s){return steer(c,controls,s,null);}
     OnlinePolicy.Choice steer(OnlinePolicy.Choice choice,List<Control> controls,OnlinePolicy.State state,TowerTactics tower){
