@@ -81,10 +81,38 @@ jobs:
       - name: Check lobby Android integration isolation
         run: python3 android/tests/check_lobby_integration.py
       - name: Android compile and lint
-        run: gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
-      - name: APK digest
+        env:
+          AION_SIGNING_KEY_B64: ${{ secrets.AION_SIGNING_KEY_B64 }}
+          AION_SIGNING_PASSWORD: ${{ secrets.AION_SIGNING_PASSWORD }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/aion-cals-0440 ]]; then
+            env -u AION_SIGNING_KEY_B64 -u AION_SIGNING_PASSWORD \
+              gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
+            exit
+          fi
+          if [[ -z "$AION_SIGNING_KEY_B64" || -z "$AION_SIGNING_PASSWORD" ]]; then
+            echo "::error::Configure the persistent AION signing key with android/setup-signing.sh."
+            exit 1
+          fi
+          umask 077
+          export AION_SIGNING_STORE="$(mktemp "$RUNNER_TEMP/aion-signing.XXXXXX")"
+          trap 'rm -f -- "$AION_SIGNING_STORE"' EXIT
+          printf '%s' "$AION_SIGNING_KEY_B64" | base64 --decode > "$AION_SIGNING_STORE"
+          unset AION_SIGNING_KEY_B64
+          gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Verify certificate and compute APK digest
+        env:
+          AION_SIGNING_CERT_SHA256: ${{ vars.AION_SIGNING_CERT_SHA256 }}
         run: |
           cd android/app/build/outputs/apk/debug
+          if [[ "$GITHUB_REF" == refs/heads/aion-cals-0440 ]]; then
+            report="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app-debug.apk)"
+            actual="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }' <<< "$report")"
+            if [[ ! "$AION_SIGNING_CERT_SHA256" =~ ^[a-f0-9]{64}$ || "$actual" != "$AION_SIGNING_CERT_SHA256" ]]; then
+              echo "::error::The APK certificate does not match AION_SIGNING_CERT_SHA256. Publishing would break upgrades."
+              exit 1
+            fi
+          fi
           cp app-debug.apk AION-debug.apk
           sha256sum AION-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

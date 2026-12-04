@@ -1,4 +1,10 @@
 plugins { id 'com.android.application' }
+def signingStore = providers.environmentVariable('AION_SIGNING_STORE').orNull
+def signingPassword = providers.environmentVariable('AION_SIGNING_PASSWORD').orNull
+if ((signingStore == null) != (signingPassword == null)) {
+    throw new GradleException('Set both AION_SIGNING_STORE and AION_SIGNING_PASSWORD.')
+}
+
 android {
     namespace 'org.aion.mobile'
     compileSdk 35
@@ -6,8 +12,20 @@ android {
         applicationId 'org.aion.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 4602
-        versionName '0.46.2'
+        versionCode 4603
+        versionName '0.46.3'
+    }
+    if (signingStore != null) {
+        signingConfigs {
+            aion {
+                storeFile = file(signingStore)
+                storeType = 'PKCS12'
+                storePassword = signingPassword
+                keyAlias = 'aion'
+                keyPassword = signingPassword
+            }
+        }
+        buildTypes.debug.signingConfig = signingConfigs.aion
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
