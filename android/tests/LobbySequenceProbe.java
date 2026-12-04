@@ -83,6 +83,15 @@ final class LobbySequenceProbe {
         var loading=list(c("40%",177,300),c("36%",364,300),c("35%",552,300),c("39%",740,300),c("Consejo: Después de los 18 minutos",760,344),c("Dyrroth",137,240),c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300));
         wait(p,loading,16000,"loading");
         wait(p,list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300)),17500,"false HUD during load");
+        var partialBattle=list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300),new Control("HUD/HP_PERCENT",760,300,90));
+        for(int k=0;k<16;k++)partialBattle.add(new Control("PATH/"+k,(int)(1000*Math.cos(k*Math.PI/8)),(int)(1000*Math.sin(k*Math.PI/8)),22));
+        check(p.gameplay(partialBattle)&&p.useBattleVision(partialBattle),"live battlefield after loading without minimap");
+        partialBattle.add(c("Elige un héroe",700,120));check(!p.gameplay(partialBattle),"actual draft still blocks all combat");
+        partialBattle.remove(partialBattle.size()-1);
+        partialBattle.add(new Control("HUD/PANEL_CLOSE_X",1350,105));
+        check(LobbyPolicy.dismissControl(partialBattle,W,H)==null,"live HUD rejects uncorroborated panel close");
+        var recovery=new Navigation().localRecovery(partialBattle,OnlinePolicy.State.from(partialBattle,W),null);
+        check(recovery!=null&&recovery.move().duration()>=420,"mapless battle produces joystick movement");
         var battle=list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300),new Control("MAP_ALLY_STRUCTURE",100,800),new Control("MAP_ENEMY_STRUCTURE",800,100));
         check(p.gameplay(battle),"real battle");p.observeMatch();
         popup(p,list(c("Mensaje del sistema",600,110),c("Regresar",400,520)),92000,"REGRESAR");

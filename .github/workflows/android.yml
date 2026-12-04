@@ -117,8 +117,8 @@ jobs:
             fi
           fi
           if [[ "${AION_TEST_ONLY:-}" == true ]]; then
-            cp app-debug.apk AION-0.46.8-test-debug.apk
-            sha256sum AION-0.46.8-test-debug.apk > SHA256SUMS.txt
+            cp app-debug.apk AION-0.46.9-test-debug.apk
+            sha256sum AION-0.46.9-test-debug.apk > SHA256SUMS.txt
           else
             cp app-debug.apk AION-debug.apk
             sha256sum AION-debug.apk > SHA256SUMS.txt

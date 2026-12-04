@@ -461,7 +461,16 @@ public class AgentService extends AccessibilityService {
             return;
         }
         boolean gameplay=lobby.gameplay(controls);
-        if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
+        if(gameplay){
+            boolean enteringMatch=!lobby.inPlay();
+            lobby.observeMatch();
+            if(enteringMatch){
+                // A new round must not inherit a completion timestamp or old
+                // target/joystick displacement from the preceding game.
+                lastMotionCompleted=0;recallWatchUntil=0;targetTracker.reset();
+                motionTrace.reset();motor.reset();gestureBackend.reset();
+            }
+        }else LobbyPolicy.clearFalseHud(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&!MotorIntent.freshForMovement(now-lastCapture)){
             if(held!=null&&!awaitingFreshFrame){
                 long grace=MotorIntent.renewalBudget(now,lastMotionCompleted);
@@ -520,7 +529,7 @@ public class AgentService extends AccessibilityService {
         if(gameplay&&lastMotionCompleted==0&&state.enemy()==null&&!learner.dodge.urgent()
             &&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)&&!learner.towers.dangerous()){
             var first=navigation.leaveSpawn(controls,state,learner.towers);
-            if(first==null&&state.map()==null)first=navigation.localRecovery(controls,state,learner.towers);
+            if(first==null)first=navigation.localRecovery(controls,state,learner.towers);
             if(first!=null&&learner.gate.permit(first,controls,state,now,learner.dyrroth.active(),false)){
                 act(first,controls,now);return;
             }
@@ -546,7 +555,7 @@ public class AgentService extends AccessibilityService {
             int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
             MatchPolicy.Move menu=lobby.plan(controls,now,width,height);
             if(menu!=null){actLobby(menu);return;}
-            motorReason="Fuera de partida · "+lobby.status();report(lobby.status());later(120);return;
+            motorReason="Fuera de partida · "+lobby.status();report(lobby.status()+" · HUD "+(state.player()==null?"sin héroe":"héroe detectado")+" · minimapa "+(state.map()==null?"sin posición":"visible"));later(120);return;
         }
         if(state.player()==null&&MatchPolicy.get(controls,"ATTACK")==null){releaseStick();motorReason="HUD/personaje sin confirmar";report("Esperando reaparición o HUD confirmado");later(250);return;}
         if(now<recallWatchUntil&&state.enemy()==null&&learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){

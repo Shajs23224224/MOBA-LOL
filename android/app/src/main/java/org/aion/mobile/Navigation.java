@@ -77,7 +77,17 @@ final class Navigation {
             if(detour>0)q-=50*(x*blockedX+y*blockedY);
             if(q>score){score=q;best=c;}
         }
-        if(best==null)return null;
+        if(best==null){
+            // The minimap can identify the allied spawn before corridor analysis
+            // stabilizes. Only use it if there is no contradictory local terrain.
+            if(controls.stream().anyMatch(c->c.label().startsWith("PATH/")))return null;
+            Control own=get(controls,"MAP_SELF"),core=get(controls,"MAP_ALLY_CORE");
+            if(own==null||core==null||axis==null||hp==null||hp.barWidth()<70
+                ||Math.hypot(own.x()-core.x(),own.y()-core.y())>=150
+                ||tower!=null&&!tower.safeDirection(axis.x(),axis.y(),false))return null;
+            lastHeadingX=axis.x();lastHeadingY=axis.y();haveHeading=true;
+            return new OnlinePolicy.Choice(new Move("Avanzar desde base verificada",stick,lastHeadingX,lastHeadingY,420),"nav/recover",state);
+        }
         lastHeadingX=best.x()/1000f;lastHeadingY=best.y()/1000f;haveHeading=true;
         return new OnlinePolicy.Choice(new Move(best.barWidth()>=5?"Explorar corredor transitable":"Sondear terreno incierto",stick,lastHeadingX,lastHeadingY,best.barWidth()>=5?460:220),"nav/recover",state);
     }

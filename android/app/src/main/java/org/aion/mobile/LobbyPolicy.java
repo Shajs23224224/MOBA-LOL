@@ -84,7 +84,7 @@ final class LobbyPolicy {
             "CLOSE AD","CLOSE ANNOUNCEMENT","DISMISS MESSAGE");
         if (explicit != null) return explicit;
         Control panel=region(controls,width,height,.5,1,0,.52,"HUD/PANEL_CLOSE_X");
-        if(panel!=null && !draft(controls) && !acceptance(controls) && !result(controls)
+        if(panel!=null && !liveHud(controls) && !draft(controls) && !acceptance(controls) && !result(controls)
                 && !loading(controls) && !selector(controls)) return panel;
         boolean notice = controls.stream().anyMatch(c -> noticeTitle(c.label())
             && c.y() > 0 && c.y() < height * .60);
@@ -131,6 +131,18 @@ final class LobbyPolicy {
         return selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
+    /** Independent battlefield evidence when the minimap classifier is incomplete.
+     * A portrait or a pair of circular decorations during loading is not enough. */
+    static boolean liveHud(List<Control> c){
+        if(!has(c,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")
+            ||!has(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK")
+            ||!has(c,"PLAYER","JUGADOR"))return false;
+        boolean map=has(c,"MAP_SELF")&&(has(c,"MAP_ALLY_STRUCTURE","MAP_ALLY_CORE")||has(c,"MAP_ENEMY_STRUCTURE","MAP_ENEMY_CORE"));
+        long corridors=c.stream().filter(x->x.label().startsWith("PATH/")).count();
+        Control hp=get(c,"HUD/HP_PERCENT");
+        int slots=0;for(int i=1;i<=3;i++)if(has(c,"HUD/DYRROTH_SLOT/"+i))slots++;
+        return map || corridors>=8&&(hp!=null&&hp.barWidth()>0||slots>=2);
+    }
     boolean gameplay(List<Control> c){
         if(strongMenu(c)||((phase==Phase.QUEUE||phase==Phase.DRAFT)&&has(c,ENTRY)))return false;
         boolean stick=has(c,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO"),atk=has(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
@@ -139,7 +151,7 @@ final class LobbyPolicy {
         boolean world=(stick||atk)&&map;
         // A loading/selection screen can look like combat to the HUD detector.
         if(phase==Phase.DRAFT||phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.QUEUE||phase==Phase.RESULTS)
-            return world&&player;
+            return world&&player||phase!=Phase.QUEUE&&liveHud(c);
         return world||stick&&atk&&player||played&&!finished&&(stick||atk)&&(player||stick&&atk);
     }
     boolean useBattleVision(List<Control> controls){
@@ -148,7 +160,7 @@ final class LobbyPolicy {
         boolean battlefield=has(controls,"PLAYER","JUGADOR")&&(has(controls,"MAP_SELF")||terrain)
             &&has(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")
             &&has(controls,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
-        return battlefield||inPlay()&&!has(controls,"HUD/LOBBY_GOLD","HUD/LOBBY_BLUE");
+        return liveHud(controls)||battlefield||inPlay()&&!has(controls,"HUD/LOBBY_GOLD","HUD/LOBBY_BLUE");
     }
     static void clearFalseHud(List<Control> c){
         c.removeIf(x->x.label().matches("JOYSTICK|MOVEMENT JOYSTICK|MOVIMIENTO|ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK"));
