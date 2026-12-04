@@ -234,6 +234,7 @@ public class AgentService extends AccessibilityService {
         });
     }
     private boolean entered;
+    private long focusLostAt = -1;
     private String lastObservation="";
     private android.widget.TextView badge;
     private long lastAssessment;
@@ -292,7 +293,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;gestureBackend.reset();motorReason="Esperando HUD";balance.reset();motionCapture.reset();motionTrace.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        targetTracker.reset();mapTracker.reset();mapReader=new MiniMapVision.HudReader();hudActions=new HudActionPolicy();actionFrame=List.of();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;lastScreenshotRequest=0;lastMotionCompleted=0;captureMs=hudMs=decisionMs=0;captureRetries=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg;sessionStarted=SystemClock.uptimeMillis(); lastObservation=""; entered=false; policy.reset(); later(350);
+        targetTracker.reset();mapTracker.reset();mapReader=new MiniMapVision.HudReader();hudActions=new HudActionPolicy();actionFrame=List.of();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;lastScreenshotRequest=0;lastMotionCompleted=0;captureMs=hudMs=decisionMs=0;captureRetries=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg;sessionStarted=SystemClock.uptimeMillis(); lastObservation=""; entered=false; focusLostAt=-1; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -361,7 +362,25 @@ public class AgentService extends AccessibilityService {
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
         if(!target.isEmpty() && entered && e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !focused())
-            stop("Sesión detenida al salir del cliente.");
+            awaitClientFocus();
+    }
+    private void awaitClientFocus(){
+        if(target.isEmpty())return;
+        long now=SystemClock.uptimeMillis();
+        if(focusLostAt<0){
+            focusLostAt=now;
+            operations.cancel();
+            clearPrefetch();
+            releaseStick();
+            motor.reset();
+        }
+        if(now-focusLostAt>=1200){
+            stop("El cliente perdió el foco.");
+            return;
+        }
+        // Recovery always starts with a new frame, with no out-of-focus touches.
+        report("Esperando que Android devuelva el foco a MLBB");
+        later(120);
     }
     private void collect(AccessibilityNodeInfo n,List<MatchPolicy.Control> out,int depth,int[] budget){
         if(n==null || depth>22 || --budget[0]<0 || !matches(n))return;
@@ -384,7 +403,8 @@ public class AgentService extends AccessibilityService {
         AccessibilityNodeInfo root=getRootInActiveWindow();
         List<MatchPolicy.Control> controls=new ArrayList<>();
         try{
-            if(!matches(root)){ if(entered)stop("El cliente perdió el foco.");else later(600); return; }
+            if(!matches(root)){ if(entered)awaitClientFocus();else later(600); return; }
+            focusLostAt=-1;
             entered=true;showBadge();
             collect(root,controls,0,new int[]{350});
         }finally{if(root!=null)root.recycle();}
@@ -411,7 +431,7 @@ public class AgentService extends AccessibilityService {
         finally{if(session==generation&&learner!=null){try{learner.flushLearning();}catch(RuntimeException err){report("Aprendizaje pausado: "+err.getClass().getSimpleName());}finally{decisionMs=SystemClock.uptimeMillis()-started;}}}
     }
     private void decideFrame(List<MatchPolicy.Control> controls){
-        if(!focused()){stop("Cliente fuera de foco.");return;}
+        if(!focused()){awaitClientFocus();return;}
         long now=SystemClock.uptimeMillis();
         int width=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels;
         if(towerLabel!=null && !towerTeam.equals("UNKNOWN") && now-towerSeen<650){
@@ -666,7 +686,7 @@ public class AgentService extends AccessibilityService {
                 Bitmap copy;
                 try(HardwareBuffer buffer=result.getHardwareBuffer()){
                     if(!done(operation,session))return;
-                    if(!focused()){stop("Cliente fuera de foco.");return;}
+                    if(!focused()){awaitClientFocus();return;}
                     long captured=result.getTimestamp(), now=SystemClock.uptimeMillis();
                     lastCapture=MotorIntent.captureTime(captured,requestedAt,now);
                     captureMs=now-requestedAt;
@@ -724,7 +744,8 @@ public class AgentService extends AccessibilityService {
         },delay);
     }
     private void processFrame(Bitmap copy,List<MatchPolicy.Control> controls,int session){
-        if(session!=generation||!focused()){copy.recycle();return;}
+        if(session!=generation){copy.recycle();return;}
+        if(!focused()){copy.recycle();awaitClientFocus();return;}
         if(!hudInFlight.compareAndSet(false,true)){copy.recycle();later(80);return;}
         final int width=copy.getWidth(),height=copy.getHeight();
         final long started=SystemClock.uptimeMillis(),operation=watch("HUD",1500);
@@ -742,7 +763,8 @@ public class AgentService extends AccessibilityService {
         });
     }
     private void handleFrame(Bitmap copy,List<MatchPolicy.Control> controls,int session){
-        if(session!=generation||!focused()){copy.recycle();return;}
+        if(session!=generation){copy.recycle();return;}
+        if(!focused()){copy.recycle();awaitClientFocus();return;}
         // During a continued stroke the knob may be displaced or invisible.
         // Preserve its original confirmed centre only with fresh match evidence.
         MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
@@ -873,7 +895,7 @@ public class AgentService extends AccessibilityService {
         });
     }
     private void actLobby(MatchPolicy.Move move){
-        if(!focused()){stop("Cliente fuera de foco.");return;}
+        if(!focused()){awaitClientFocus();return;}
         final int session=generation;
         Path path=new Path();path.moveTo(move.control().x(),move.control().y());
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
@@ -926,7 +948,7 @@ public class AgentService extends AccessibilityService {
         if(session!=generation)return;
         var m=choice.move();long now=SystemClock.uptimeMillis();
         gestureFailures=0;try{if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;hudActions.completed(choice,now,actionFrame);actionFrame=List.of();policy.completed(m,now);navigation.completed(carried?new MatchPolicy.Move("Movimiento concurrente",new MatchPolicy.Control("JOYSTICK",Math.round(originX),Math.round(originY)),motor.headingX(),motor.headingY(),m.duration()):m);learner.completed(choice,now);targetTracker.completed(choice,now);upgrades.completed(choice,now);if(!choice.arm().equals("upgrade"))strategy.completed(choice);explorer.completed(choice);balance.completed(choice);}catch(RuntimeException err){report("Recuperando seguimiento: "+err.getClass().getSimpleName());}
-        if(stick){gestureBackend.completed();motorReason="Gesto completado; comprobando avance";}if(stick||carried)lastMotionCompleted=now;
+        if(stick){gestureBackend.completed();motorReason="Gesto completado desde "+Math.round(originX)+","+Math.round(originY)+"; comprobando avance";}if(stick||carried)lastMotionCompleted=now;
         if(held!=null){ui.removeCallbacks(expireHeldStick);ui.postDelayed(expireHeldStick,Math.max(1,MotorIntent.renewalBudget(now,lastMotionCompleted)));}
         boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("skill2dodge")||choice.arm().equals("tower/retreat")||choice.before().enemy()!=null;
         later(m.name().equals("Regresar a base")?650:prefetched!=null||prefetchPending?0:reactive?40:Math.max(0,(stick?340:380)-(now-lastCapture)));
@@ -939,7 +961,8 @@ public class AgentService extends AccessibilityService {
         ui.removeCallbacks(expireHeldStick);
         awaitingFreshFrame=false;
         MatchPolicy.Move m=choice.move();
-        if(target.isEmpty() || !focused()){stop("Cliente fuera de foco.");return;}
+        if(target.isEmpty())return;
+        if(!focused()){awaitClientFocus();return;}
         if(!canGesture()){motorReason="Servicio sin permiso de gestos";report(motorReason);later(1000);return;}
         final int session=generation;
         int sw=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels,sh=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
@@ -1037,7 +1060,8 @@ public class AgentService extends AccessibilityService {
             }
             @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
         },ui);
-        if(sent&&stick){motionTrace.accepted(operation);motionTrace.moving(operation);motorReason="Android aceptó · "+executed.move().duration()+" ms · "+gestureBackend.mode();}
+        if(sent&&stick){motionTrace.accepted(operation);motionTrace.moving(operation);motorReason="Android aceptó · origen "+Math.round(originX)+","+Math.round(originY)
+                +" → "+Math.round(endX)+","+Math.round(endY)+" · "+executed.move().duration()+" ms · "+gestureBackend.mode();}
         if(!sent&&done(operation,session))failedGesture(session);
         else if(sent&&stick&&Build.VERSION.SDK_INT>=30&&gestureBackend.continuous())
             prefetchMotion(operation,session,executed.move().duration(),SystemClock.uptimeMillis());

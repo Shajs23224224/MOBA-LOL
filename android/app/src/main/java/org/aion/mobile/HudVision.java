@@ -107,7 +107,7 @@ final class HudVision {
             }
         return letters>=12;
     }
-    private int[] mobileStickAnchor(Bitmap source){
+    private int[] mobileStickAnchor(){
         int x=(int)(w*.196),y=(int)(h*.782),count=0;
         int left=Math.max(0,x-h/14),right=Math.min(w,x+h/14);
         int top=Math.max(0,y-h/14),bottom=Math.min(h,y+h/14);
@@ -182,9 +182,8 @@ final class HudVision {
             MatchPolicy.Control self=MatchPolicy.get(entities,"PLAYER");
             int[] player=self==null?null:new int[]{self.x()*384/source.getWidth(),self.y()*h/source.getHeight(),self.barWidth()};
             int[] stick=v.stickKnob();
-            int[] anchor=v.mobileStickAnchor(source);
-            if(anchor!=null&&(stick==null||Math.hypot(stick[0]-anchor[0],stick[1]-anchor[1])<h*.23))stick=anchor;
             if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
+            if(stick==null)stick=v.mobileStickAnchor();
             int[] attack=v.sword();
             // The attack ring is lower than the ability arc. Reject any overlap with detected skill discs.
             if(attack==null)attack=v.ring(.79,.93,.76,.94,Math.max(h/8,(int)(h*.16)));

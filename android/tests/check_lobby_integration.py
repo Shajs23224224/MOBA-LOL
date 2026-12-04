@@ -27,3 +27,17 @@ assert xml.get(ns+"accessibilityEventTypes") == "typeWindowStateChanged"
 assert xml.get(ns+"canPerformGestures") == "true"
 assert xml.get(ns+"accessibilityFlags") is None
 print("Lobby Android integration: compact overlay, original event configuration, independent menu taps and callback ownership OK")
+
+for method, next_method in (
+    ("private void processFrame(", "private void handleFrame("),
+    ("private void handleFrame(", "private void readLobby("),
+):
+    frame = section(method, next_method)
+    assert "if(!focused()){copy.recycle();awaitClientFocus();return;}" in frame
+focus = section("private void awaitClientFocus()", "private void collect(")
+assert all(part in focus for part in ("operations.cancel()", "clearPrefetch()", "releaseStick()", "later(120)"))
+assert "dispatchGesture(" not in focus
+hud = (root / "java/org/aion/mobile/HudVision.java").read_text()
+assert "if(stick==null)stick=v.mobileStickAnchor();" in hud
+assert "stick=anchor" not in hud
+print("Movement integration: frame retries after focus loss and visual joystick has priority")
