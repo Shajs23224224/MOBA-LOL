@@ -47,7 +47,7 @@ final class MotorIntent {
         return physicallyHeld&&knownMatch&&!LobbyPolicy.strongMenu(controls)
             &&get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO")!=null
             &&get(controls,"PLAYER","JUGADOR")!=null
-            &&(get(controls,"MAP_SELF")!=null||controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8);
+            &&(get(controls,"MAP_SELF")!=null||controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8||LobbyPolicy.localHud(controls));
     }
     static boolean recoverAnchor(List<Control> controls,boolean physicallyHeld,boolean knownMatch){
         return liveAnchorEvidence(controls,physicallyHeld,knownMatch)
@@ -76,10 +76,13 @@ final class MotorIntent {
     // Single-stroke fallback: travel quickly to the displaced position and
     // remain close to it for the remainder of the gesture (not a slow drag).
     static float[][] holdTail(float x,float y,float dx,float dy,int duration){
+        return holdTail(x,y,dx,dy,duration,4f);
+    }
+    static float[][] holdTail(float x,float y,float dx,float dy,int duration,float amplitude){
         float distance=(float)Math.hypot(dx,dy);
         if(distance<1||duration<=85)return new float[0][2];
-        float px=-dy/distance*4,py=dx/distance*4;
-        int count=Math.min(512,Math.max(2,(int)(distance*(duration/65f-1)/8)));
+        float px=-dy/distance*amplitude,py=dx/distance*amplitude;
+        int count=Math.min(512,Math.max(2,(int)(distance*(duration/65f-1)/(2*amplitude))));
         float[][] tail=new float[count+1][2];
         for(int i=0;i<count;i++){float sign=i%2==0?1:-1;tail[i][0]=x+px*sign;tail[i][1]=y+py*sign;}
         tail[count][0]=x;tail[count][1]=y;

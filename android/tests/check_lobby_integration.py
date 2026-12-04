@@ -41,3 +41,13 @@ hud = (root / "java/org/aion/mobile/HudVision.java").read_text()
 assert "if(stick==null)stick=v.mobileStickAnchor();" in hud
 assert "stick=anchor" not in hud
 print("Movement integration: frame retries after focus loss and visual joystick has priority")
+
+# Recovery must retain true capture age and keep optional inference out of the retry cycle.
+refresh = section("private void requestFreshFrame(", "private void act(")
+assert "clearPrefetch()" in refresh and "visionRecoveryUntil=now+1700" in refresh
+assert "lastCapture=" not in refresh
+assert "MotorIntent.renewalBudget" in refresh
+assert "SystemClock.uptimeMillis()<visionRecoveryUntil" in source
+assert 'if(m.name().equals("Sondear HUD sin mapa"))feedback=Math.min(420,feedback);' in source
+assert "else if(sent&&stick&&Build.VERSION.SDK_INT>=30)" in source
+print("Fresh-frame recovery: stale age preserved, optional inference paused, fallback movement bounded")

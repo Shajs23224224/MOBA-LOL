@@ -92,6 +92,23 @@ final class LobbySequenceProbe {
         check(LobbyPolicy.dismissControl(partialBattle,W,H)==null,"live HUD rejects uncorroborated panel close");
         var recovery=new Navigation().localRecovery(partialBattle,OnlinePolicy.State.from(partialBattle,W),null);
         check(recovery!=null&&recovery.move().duration()>=420,"mapless battle produces joystick movement");
+        var hudOnly=list(c("Joystick",290,550),c("Attack",1300,550),c("Player",760,300),
+            new Control("HUD/HP_PERCENT",760,300,90),new Control("HUD/DYRROTH_SLOT/1",1090,580,100),
+            new Control("HUD/DYRROTH_SLOT/2",1160,460,28),new Control("HUD/DYRROTH_SLOT/3",1290,390,28));
+        check(p.gameplay(hudOnly)&&p.useBattleVision(hudOnly),"independent HUD recognizes match without map or terrain");
+        var navigator=new Navigation();var localState=OnlinePolicy.State.from(hudOnly,W);
+        var shortStep=navigator.localRecovery(hudOnly,localState,null);
+        check(shortStep!=null&&shortStep.move().name().equals("Sondear HUD sin mapa")&&shortStep.move().duration()<=420,"bounded joystick-only fallback");
+        navigator.completed(shortStep.move());navigator.observe(hudOnly,localState);
+        navigator.completed(shortStep.move());navigator.observe(hudOnly,localState);
+        var alternate=navigator.localRecovery(hudOnly,localState,null);
+        check(alternate!=null&&Math.hypot(alternate.move().dx()-shortStep.move().dx(),alternate.move().dy()-shortStep.move().dy())>.8,"unverified direction changes");
+        var unsafe=new ArrayList<>(hudOnly);unsafe.add(c("Elige un héroe",700,120));
+        check(!p.gameplay(unsafe)&&navigator.localRecovery(unsafe,localState,null)==null,"actual menu vetoes complete-looking HUD");
+        var badTerrain=new ArrayList<>(hudOnly);badTerrain.add(new Control("PATH/0",1000,0,-99));
+        check(navigator.localRecovery(badTerrain,localState,null)==null,"no blind movement through explicit blocked terrain");
+        var missing=new ArrayList<>(hudOnly);missing.removeIf(c->c.label().startsWith("HUD/DYRROTH_SLOT/"));
+        check(!p.gameplay(missing),"insufficient mapless evidence remains safe");
         var battle=list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300),new Control("MAP_ALLY_STRUCTURE",100,800),new Control("MAP_ENEMY_STRUCTURE",800,100));
         check(p.gameplay(battle),"real battle");p.observeMatch();
         popup(p,list(c("Mensaje del sistema",600,110),c("Regresar",400,520)),92000,"REGRESAR");

@@ -35,13 +35,23 @@ final class GestureBackend {
         // Reassess a moving enemy sooner without shortening safe exploration
         // or lifting an already continued pointer.
         if(combat&&continuous())return Math.max(320,Math.min(420,planned));
-        if(safe&&!continuous())return Math.max(950,Math.min(1350,planned));
+        if(safe&&!continuous()){
+            if(mode==Mode.FINITE_RECOVERY)return switch(profile()){
+                case 1 -> Math.max(450,Math.min(650,planned));
+                case 2 -> Math.max(650,Math.min(850,planned));
+                default -> Math.max(950,Math.min(1150,planned));
+            };
+            return Math.max(950,Math.min(1350,planned));
+        }
         return Math.max(320,Math.min(continuous()?700:850,planned));
     }
+    /** Cycle distinct finite strokes after observable stationary results or
+     * driver cancellations; only real displacement promotes continuation. */
+    int profile(){return mode==Mode.FINITE_RECOVERY?(Math.max(0,stationary/2-1)+failures)%3:0;}
     float radius(float normal){
-        // After repeated completed but stationary gestures try a shorter offset;
-        // this remains inside the visually identified analog ring.
-        return mode==Mode.FINITE_RECOVERY&&stationary>=2?normal*.76f:normal;
+        if(mode!=Mode.FINITE_RECOVERY)return normal;
+        return normal*switch(profile()){case 1 -> .94f;case 2 -> .62f;default -> .76f;};
     }
-    String status(){return mode+" · fallos "+failures+" · quieto "+stationary;}
+    float tailAmplitude(){return mode==Mode.FINITE_RECOVERY&&profile()==1?2f:4f;}
+    String status(){return mode+" · perfil "+profile()+" · fallos "+failures+" · quieto "+stationary;}
 }

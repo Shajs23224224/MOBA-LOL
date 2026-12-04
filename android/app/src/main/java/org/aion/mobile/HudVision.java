@@ -191,7 +191,8 @@ final class HudVision {
                 int ax=attack[0]*source.getWidth()/384,ay=attack[1]*source.getHeight()/h;
                 if(heroSkills.stream().anyMatch(c->c.label().startsWith("HUD/DYRROTH_SLOT/")&&Math.hypot(c.x()-ax,c.y()-ay)<source.getWidth()*.04))attack=null;
             }
-            if(stick==null && attack==null)return null;
+            // Retain independent observations even when control recognition fails.
+            if(stick==null && attack==null && player==null)return null;
             out.addAll(entities);
             out.addAll(upgrades);
             out.addAll(heroSkills);

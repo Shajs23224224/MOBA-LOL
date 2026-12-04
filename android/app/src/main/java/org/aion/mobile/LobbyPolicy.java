@@ -141,7 +141,26 @@ final class LobbyPolicy {
         long corridors=c.stream().filter(x->x.label().startsWith("PATH/")).count();
         Control hp=get(c,"HUD/HP_PERCENT");
         int slots=0;for(int i=1;i<=3;i++)if(has(c,"HUD/DYRROTH_SLOT/"+i))slots++;
-        return map || corridors>=8&&(hp!=null&&hp.barWidth()>0||slots>=2);
+        return map || corridors>=8&&(hp!=null&&hp.barWidth()>0||slots>=2) || localHud(c);
+    }
+    /** Independent current visual evidence: a living hero and the ordered skill
+     * arc, separate from minimap and terrain classification. */
+    static boolean localHud(List<Control> c){
+        Control p=get(c,"PLAYER","JUGADOR"), hp=get(c,"HUD/HP_PERCENT"),
+            atk=get(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
+        if(p==null||hp==null||hp.barWidth()<=0||hp.barWidth()>100||atk==null
+            ||p.x()<=0||p.y()<=0||atk.x()<=p.x()||atk.y()<=p.y()
+            ||Math.hypot(hp.x()-p.x(),hp.y()-p.y())>Math.max(12,(atk.x()-p.x())*.16))return false;
+        Control previous=null;int slots=0;
+        for(int i=1;i<=3;i++){
+            Control slot=get(c,"HUD/DYRROTH_SLOT/"+i);
+            if(slot==null)continue;
+            if(slot.x()<=p.x()||slot.y()<=0||slot.y()>=atk.y()+Math.max(18,(atk.y()-p.y())*.30)
+                ||Math.hypot(slot.x()-atk.x(),slot.y()-atk.y())<18
+                ||previous!=null&&(slot.x()<=previous.x()||slot.y()>=previous.y()))return false;
+            previous=slot;slots++;
+        }
+        return slots>=2;
     }
     boolean gameplay(List<Control> c){
         if(strongMenu(c)||((phase==Phase.QUEUE||phase==Phase.DRAFT)&&has(c,ENTRY)))return false;

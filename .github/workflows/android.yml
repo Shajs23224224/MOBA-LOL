@@ -78,6 +78,11 @@ jobs:
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.ContinuousMotionProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.GestureBackendProbe
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.HudControlsProbe
+      - name: Simulated full decision loop and motion recovery
+        run: |
+          python3 android/tests/generate_world_simulation.py "$RUNNER_TEMP/SimulatedAgent.java"
+          javac --release 17 -cp "$RUNNER_TEMP/lab" -d "$RUNNER_TEMP/lab" "$RUNNER_TEMP/SimulatedAgent.java" android/tests/WorldSimulation.java
+          java -cp "$RUNNER_TEMP/lab" org.aion.mobile.WorldSimulation
       - name: Check lobby Android integration isolation
         run: python3 android/tests/check_lobby_integration.py
       - name: Android compile and lint
@@ -117,8 +122,8 @@ jobs:
             fi
           fi
           if [[ "${AION_TEST_ONLY:-}" == true ]]; then
-            cp app-debug.apk AION-0.46.9-test-debug.apk
-            sha256sum AION-0.46.9-test-debug.apk > SHA256SUMS.txt
+            cp app-debug.apk AION-0.47.0-test-debug.apk
+            sha256sum AION-0.47.0-test-debug.apk > SHA256SUMS.txt
           else
             cp app-debug.apk AION-debug.apk
             sha256sum AION-debug.apk > SHA256SUMS.txt

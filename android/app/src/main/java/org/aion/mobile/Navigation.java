@@ -6,7 +6,7 @@ import static org.aion.mobile.MatchPolicy.*;
  * a temporary per-heading blacklist. Contact with the map edge is not an objective. */
 final class Navigation {
     private int[] previous;
-    private int stuck,detour,side=1,detourFailures,frame;
+    private int stuck,detour,side=1,detourFailures,frame,uncertainProbes;
     private float lastX,lastY,blockedX,blockedY,lastHeadingX,lastHeadingY;
     private boolean moved,haveHeading;
     private Control previousMap,alliedCore,enemyCore;
@@ -17,10 +17,10 @@ final class Navigation {
     Navigation(OnlinePolicy.Memory memory){this.memory=memory;}
     void completed(Move m){
         moved=(m.dx()!=0||m.dy()!=0)&&m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
-        if(moved){lastX=m.dx();lastY=m.dy();}
+        if(moved){lastX=m.dx();lastY=m.dy();if(m.name().equals("Sondear HUD sin mapa"))uncertainProbes++;else uncertainProbes=0;}
     }
     void observe(List<Control> controls,OnlinePolicy.State state){
-        if(!inMatch(state.stage())){previous=null;previousMap=alliedCore=enemyCore=null;moved=false;stuck=detour=frame=0;haveHeading=false;Arrays.fill(avoidUntil,0);return;}
+        if(!inMatch(state.stage())){previous=null;previousMap=alliedCore=enemyCore=null;moved=false;stuck=detour=frame=uncertainProbes=0;haveHeading=false;Arrays.fill(avoidUntil,0);return;}
         Control ally=get(controls,"MAP_ALLY_CORE"),enemy=get(controls,"MAP_ENEMY_CORE");
         if(ally!=null)alliedCore=ally;
         if(enemy!=null)enemyCore=enemy;
@@ -52,7 +52,7 @@ final class Navigation {
                         avoidUntil[k]=frame+8;avoidUntil[(k+15)%16]=Math.max(avoidUntil[(k+15)%16],frame+3);avoidUntil[(k+1)%16]=Math.max(avoidUntil[(k+1)%16],frame+3);
                         blockedX=lastX;blockedY=lastY;detour=4;side=-side;detourFailures++;stuck=0;
                     }
-                }else {stuck=0;if(detour>0)detour--;}
+                }else {stuck=0;uncertainProbes=0;if(detour>0)detour--;}
             }
         }
         previous=n==24?samples:null;previousMap=map;moved=false;
@@ -60,7 +60,7 @@ final class Navigation {
     /** Fast fallback when no map route or combat choice exists. Uses only
      * a currently visible local corridor and verified battlefield controls. */
     OnlinePolicy.Choice localRecovery(List<Control> controls,OnlinePolicy.State state,TowerTactics tower){
-        if(!inMatch(state.stage())||state.player()==null||state.enemy()!=null||tower!=null&&tower.dangerous())return null;
+        if(!inMatch(state.stage())||LobbyPolicy.strongMenu(controls)||state.player()==null||state.enemy()!=null||tower!=null&&tower.dangerous())return null;
         Control stick=get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK"),hp=get(controls,"HUD/HP_PERCENT");
         if(stick==null||hp!=null&&hp.barWidth()<=22)return null;
         var axis=MapOrientation.infer(controls);
@@ -82,11 +82,28 @@ final class Navigation {
             // stabilizes. Only use it if there is no contradictory local terrain.
             if(controls.stream().anyMatch(c->c.label().startsWith("PATH/")))return null;
             Control own=get(controls,"MAP_SELF"),core=get(controls,"MAP_ALLY_CORE");
-            if(own==null||core==null||axis==null||hp==null||hp.barWidth()<70
-                ||Math.hypot(own.x()-core.x(),own.y()-core.y())>=150
-                ||tower!=null&&!tower.safeDirection(axis.x(),axis.y(),false))return null;
-            lastHeadingX=axis.x();lastHeadingY=axis.y();haveHeading=true;
-            return new OnlinePolicy.Choice(new Move("Avanzar desde base verificada",stick,lastHeadingX,lastHeadingY,420),"nav/recover",state);
+            if(own!=null&&core!=null&&axis!=null&&hp!=null&&hp.barWidth()>=70
+                &&Math.hypot(own.x()-core.x(),own.y()-core.y())<150
+                &&(tower==null||tower.safeDirection(axis.x(),axis.y(),false))){
+                lastHeadingX=axis.x();lastHeadingY=axis.y();haveHeading=true;
+                return new OnlinePolicy.Choice(new Move("Avanzar desde base verificada",stick,lastHeadingX,lastHeadingY,420),"nav/recover",state);
+            }
+            // No route is claimed. A short, movement-only probe uses the known
+            // analog and live hero. Without measured progress vary the heading;
+            // never override explicit bad terrain, danger or a low health state.
+            if(!LobbyPolicy.liveHud(controls)||!LobbyPolicy.localHud(controls)||hp.barWidth()<55)return null;
+            int preferred=haveHeading?MapOrientation.heading(lastHeadingX,lastHeadingY):MapOrientation.heading(.707f,-.707f);
+            if(uncertainProbes>0&&uncertainProbes%2==0)preferred=(preferred+4*side+16)%16;
+            for(int j=0;j<16;j++){
+                int k=(preferred+j*side+16)%16;
+                if(avoidUntil[k]>frame)continue;
+                float dx=(float)Math.cos(k*Math.PI/8),dy=(float)Math.sin(k*Math.PI/8);
+                if(Math.hypot(inside[0],inside[1])>.5&&dx*inside[0]+dy*inside[1]<.1)continue;
+                if(tower!=null&&!tower.safeDirection(dx,dy,false))continue;
+                lastHeadingX=dx;lastHeadingY=dy;haveHeading=true;
+                return new OnlinePolicy.Choice(new Move("Sondear HUD sin mapa",stick,dx,dy,320),"nav/recover",state);
+            }
+            return null;
         }
         lastHeadingX=best.x()/1000f;lastHeadingY=best.y()/1000f;haveHeading=true;
         return new OnlinePolicy.Choice(new Move(best.barWidth()>=5?"Explorar corredor transitable":"Sondear terreno incierto",stick,lastHeadingX,lastHeadingY,best.barWidth()>=5?460:220),"nav/recover",state);

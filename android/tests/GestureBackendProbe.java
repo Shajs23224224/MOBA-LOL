@@ -14,6 +14,15 @@ public final class GestureBackendProbe {
         check(backend.continuous(),"recovery promotion");
         backend.failure();check(!backend.continuous(),"cancelled continuation fallback");
         check(backend.duration(400,true,true)<=300,"reactive safety");
+        backend.reset();backend.result(false);backend.result(false);
+        float r1=backend.radius(100);int d1=backend.duration(400,true,false);
+        backend.result(false);backend.result(false);
+        float r2=backend.radius(100);int d2=backend.duration(400,true,false);
+        backend.result(false);backend.result(false);
+        float r3=backend.radius(100);int d3=backend.duration(400,true,false);
+        check(r1!=r2&&r2!=r3&&r3!=r1&&d1!=d2&&d2!=d3,"three observable stationary recovery profiles");
+        check(!backend.continuous(),"persistent stationarity does not promote backend");
+        backend.failure();check(!backend.continuous()&&backend.profile()!=0,"cancellation changes profile");
         var trace=new MotionTrace();trace.begin(1,100,1000,false,false,new MatchPolicy.Control("MAP_SELF",200,200),1,0);
         trace.accepted(1);trace.complete(1,false);
         check(trace.verified()==0,"acceptance is not movement");
