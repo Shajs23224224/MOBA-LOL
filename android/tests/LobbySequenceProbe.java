@@ -63,6 +63,25 @@ final class LobbySequenceProbe {
         step(late,list(c("Clásica",320,35),c("Comenzar juego",579,575)),1000,"Buscar partida");
         step(late,list(c("Entrar a la partida",768,390)),150000,"Aceptar partida");
         check(!late.refineEntry(list(c("Elige un héroe",768,292)),151000,W,H),"draft stops entry crop");
+        var retry=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        var joinedTitle=list(c("Clasificatoria 5v5",320,35),c("Comenzarjuego",579,575));
+        check(retry.priorityMenu(joinedTitle,1000,W,H),"combined OCR title and start");
+        step(retry,joinedTitle,1000,"Buscar partida");
+        wait(retry,joinedTitle,2000,"no retry immediately after start");
+        var waiting=new ArrayList<>(joinedTitle);waiting.add(c("Buscando partida 00:06",768,180));
+        wait(retry,waiting,8000,"visible queue blocks re-tapping start");
+        step(retry,joinedTitle,10000,"Buscar partida");
+        step(retry,joinedTitle,18000,"Buscar partida");
+        wait(retry,joinedTitle,26000,"bounded start retries");
+        var foundEntry=new ArrayList<>(joinedTitle);foundEntry.add(c("En trar",768,180));
+        check(retry.priorityMenu(foundEntry,27000,W,H),"entry overrides persistent start button");
+        check(retry.plan(foundEntry,27000,W,H)==null,"entry confirmed next frame");
+        var reread=new ArrayList<>(joinedTitle);reread.add(c("Entrar",770,182));
+        Move accepted=retry.plan(reread,31500,W,H);
+        check(accepted!=null&&accepted.name().equals("Aceptar partida")&&accepted.control().y()==182,"slow OCR and spelling variants share confirmed intent");
+        retry.completed(accepted,31600);
+        var wrongMode=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        check(!wrongMode.priorityMenu(list(c("Clásica 5v5",320,35),c("Comenzar juego",579,575)),1000,W,H),"wrong mode not started");
         var draftSearch=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var hidden=list(c("Elige un héroe",768,292),c("Apariencias",1406,28),c("Fijar",1340,655));
         for(int page=0;page<12;page++){

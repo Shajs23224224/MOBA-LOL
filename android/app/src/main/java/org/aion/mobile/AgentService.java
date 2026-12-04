@@ -460,7 +460,8 @@ public class AgentService extends AccessibilityService {
             }else actLobby(dismiss);
             return;
         }
-        boolean gameplay=lobby.gameplay(controls);
+        boolean priorityMenu=lobby.priorityMenu(controls,now,width,displayHeight);
+        boolean gameplay=!priorityMenu&&lobby.gameplay(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&!MotorIntent.freshForMovement(now-lastCapture)){
             if(held!=null&&!awaitingFreshFrame){
                 long grace=MotorIntent.renewalBudget(now,lastMotionCompleted);
@@ -481,7 +482,7 @@ public class AgentService extends AccessibilityService {
         }else LobbyPolicy.clearFalseHud(controls);
         // An explicit, unobstructed menu can be handled before battlefield inference.
         // Preserve post-match accounting and the expanded-map close path.
-        if(!gameplay && !lobby.inPlay() && (lobby.entryControl(controls,now,width,displayHeight)!=null || LobbyPolicy.fastMenu(controls,width,displayHeight))){
+        if(!gameplay && !lobby.inPlay() && (priorityMenu || LobbyPolicy.fastMenu(controls,width,displayHeight))){
             releaseStick();
             MatchPolicy.Move menu=lobby.plan(controls,now,width,displayHeight);
             if(menu!=null){actLobby(menu);return;}
@@ -853,7 +854,7 @@ public class AgentService extends AccessibilityService {
                 if(small!=copy)small.recycle();
             }
             long entryNow=SystemClock.uptimeMillis();
-            if(lobby.entryControl(controls,entryNow,w,h)!=null){
+            if(lobby.priorityMenu(controls,entryNow,w,h)){
                 copy.recycle();decide(controls);return;
             }
             if(lobby.refineEntry(controls,entryNow,w,h)){
@@ -920,7 +921,7 @@ public class AgentService extends AccessibilityService {
     }
     private void readEntryDialog(Bitmap copy,List<MatchPolicy.Control> controls,int session){
         // Preserve real OCR coordinates; never synthesize a tap at the center.
-        int w=copy.getWidth(),h=copy.getHeight(),l=(int)(w*.20),r=(int)(w*.80),t=(int)(h*.30),b=(int)(h*.98);
+        int w=copy.getWidth(),h=copy.getHeight(),l=(int)(w*.12),r=(int)(w*.88),t=(int)(h*.20),b=(int)(h*.98);
         Bitmap crop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
         int cw=crop.getWidth(),ch=crop.getHeight(),dw=Math.min(1440,cw*2),dh=Math.max(1,Math.round(ch*(dw/(float)cw)));
         Bitmap big=Bitmap.createScaledBitmap(crop,dw,dh,true);
