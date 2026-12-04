@@ -31,8 +31,61 @@ final class LobbyVision {
         }
         return total==0?0:(double)hit/total;
     }
+    private static int light(int color) {
+        return ((color >> 16 & 255) + 2 * (color >> 8 & 255) + (color & 255)) / 4;
+    }
+
+    // A light cross with four darker gaps. Reject multiple distinct candidates.
+    private static Control closeIcon(int[] pixels,int w,int h,int sw,int sh) {
+        int best=0,bx=0,by=0;
+        for(int y=Math.max(7,h/35);y<h*.45;y++) for(int x=w*3/5;x<w-7;x++) {
+            int i=y*w+x;
+            if(light(pixels[i])<165)continue;
+            for(int radius=3;radius<=6;radius++){
+                int score=255;
+                for(int k=2;k<=radius;k++){
+                    int row=k*w;
+                    int arms=Math.min(Math.min(light(pixels[i-row-k]),light(pixels[i-row+k])),
+                        Math.min(light(pixels[i+row-k]),light(pixels[i+row+k])));
+                    int gaps=Math.max(Math.max(light(pixels[i-row]),light(pixels[i+row])),
+                        Math.max(light(pixels[i-k]),light(pixels[i+k])));
+                    score=Math.min(score,arms-gaps);
+                }
+                if(score<62)continue;
+                if(best>0 && Math.hypot(x-bx,y-by)>7)return null;
+                if(score>best){best=score;bx=x;by=y;}
+            }
+        }
+        if(best==0)return null;
+        // For an image-only card, verify a bright panel edge on both sides
+        // of its upper-right corner against a dimmed background.
+        boolean top=false,right=false;
+        for(int gap=3;gap<=h/8;gap++){
+            int above=by-gap, outside=bx+gap;
+            if(above>=2){
+                int hits=0;
+                for(int n=1;n<=5;n++){
+                    int x=bx-n*w/16;
+                    if(light(pixels[(above+2)*w+x])-light(pixels[(above-2)*w+x])>=44)hits++;
+                }
+                if(hits>=4)top=true;
+            }
+            if(outside+2<w){
+                int hits=0;
+                for(int n=1;n<=5;n++){
+                    int y=by+n*h/14;
+                    if(light(pixels[y*w+outside-2])-light(pixels[y*w+outside+2])>=44)hits++;
+                }
+                if(hits>=4)right=true;
+            }
+        }
+        return new Control(top&&right?"HUD/PANEL_CLOSE_X":"HUD/CLOSE_X",bx*sw/w,by*sh/h);
+    }
+
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
+        Control close=closeIcon(px,w,h,sw,sh);
+        if(close!=null)out.add(close);
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));
         for(int kind=0;kind<2;kind++){
         boolean[] used=new boolean[px.length];int[] q=new int[px.length];

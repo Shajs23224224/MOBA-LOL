@@ -71,6 +71,34 @@ final class LobbyPolicy {
             found=x;
         }return found;
     }
+    static boolean noticeTitle(String text) {
+        return text.matches("(ANUNCIO(S)?|AVISO|MENSAJE|MENSAJE DEL SISTEMA|NOTIFICACION|NOVEDADES|PROMOCION|OFERTA ESPECIAL|ANNOUNCEMENT(S)?|NOTICE|MESSAGE|SYSTEM MESSAGE|NOTIFICATION|SPECIAL OFFER)( *[:!].*)?");
+    }
+
+    static Control dismissControl(List<Control> controls, int width, int height) {
+        Control explicit = unique(controls,width,height,"CERRAR ANUNCIO","CERRAR AVISO","CERRAR MENSAJE",
+            "CLOSE AD","CLOSE ANNOUNCEMENT","DISMISS MESSAGE");
+        if (explicit != null) return explicit;
+        Control panel=region(controls,width,height,.5,1,0,.52,"HUD/PANEL_CLOSE_X");
+        if(panel!=null && !draft(controls) && !acceptance(controls) && !result(controls)
+                && !loading(controls) && !selector(controls)) return panel;
+        boolean notice = controls.stream().anyMatch(c -> noticeTitle(c.label())
+            && c.y() > 0 && c.y() < height * .60);
+        if (!notice) return null;
+        Control close = unique(controls,width,height,"CERRAR","CLOSE","DESCARTAR","DISMISS");
+        if (close != null) return close;
+        close = region(controls,width,height,.5,1,0,.52,"X","×","✕","✖","HUD/CLOSE_X","HUD/PANEL_CLOSE_X");
+        if (close != null) return close;
+        close = unique(controls,width,height,"ATRAS","REGRESAR","VOLVER","BACK","RETURN");
+        if (close != null) return close;
+        if (words(controls,"ATRAS PARA CERRAR","BACK TO CLOSE"))
+            return new Control("SYSTEM_BACK",0,0);
+        return null;
+    }
+
+    Move dismiss(Control control,long now,int width) {
+        return propose("Cerrar aviso",control,now,width);
+    }
     private static boolean result(List<Control> c){
         return has(c,END)&&(has(c,EXIT)||has(c,"HUD/LOBBY_BLUE","HUD/LOBBY_GOLD","COMPARTIR","SHARE")||words(c,"SUPERVIVENCIA","SURVIVAL","PUNTOS DE ASCENSO"))||has(c,REPLAY)||words(c,"PUNTOS DE ASCENSO","PUNTOS DE PROTECCI","DE PROTECCI","REMONTADA EPICA","PUNTOS DE VICTORIA")
             ||has(c,"COMPARTIR","SHARE")&&has(c,EXIT)

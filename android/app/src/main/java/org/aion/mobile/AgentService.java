@@ -447,6 +447,19 @@ public class AgentService extends AccessibilityService {
         }
         if(now-visionAt<=1800&&visionWidth==width&&frameWidth>0&&frameHeight>0)
             yoloTargets.fuse(controls,cachedDetections,frameWidth,frameHeight,visionAt,now);
+        int displayHeight=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
+        MatchPolicy.Control close=LobbyPolicy.dismissControl(controls,width,displayHeight);
+        if(close!=null){
+            releaseStick();
+            if(now-lastCapture>1800){later(100);return;}
+            MatchPolicy.Move dismiss=lobby.dismiss(close,now,width);
+            if(dismiss==null){report(lobby.status());later(180);return;}
+            if(close.label().equals("SYSTEM_BACK")){
+                if(focused()&&performGlobalAction(GLOBAL_ACTION_BACK))lobby.completed(dismiss,now);
+                later(350);
+            }else actLobby(dismiss);
+            return;
+        }
         boolean gameplay=lobby.gameplay(controls);
         if(gameplay)lobby.observeMatch();else LobbyPolicy.clearFalseHud(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&!MotorIntent.freshForMovement(now-lastCapture)){
@@ -784,7 +797,11 @@ public class AgentService extends AccessibilityService {
         }
         // Always OCR the lobby, even when accessibility has a partial button label.
         // HUD false positives on hero portraits must not skip menu OCR.
-        if(lobby.useBattleVision(controls)){
+        boolean possibleNotice=LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null
+            || controls.stream().anyMatch(c->LobbyPolicy.noticeTitle(c.label()))
+            || SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
+                LobbyPolicy.noticeTitle(MatchPolicy.normalize(line.text())) || MatchPolicy.normalize(line.text()).matches("CERRAR (ANUNCIO|MENSAJE|AVISO)|CLOSE (AD|ANNOUNCEMENT)|DISMISS MESSAGE"));
+        if(!possibleNotice && lobby.useBattleVision(controls)){
             processVision(copy,controls,session);return;
         }
         readLobby(copy,controls,session);
@@ -803,6 +820,7 @@ public class AgentService extends AccessibilityService {
                 }
             }
             int w=copy.getWidth(),h=copy.getHeight();
+            if(LobbyPolicy.dismissControl(controls,w,h)!=null){copy.recycle();decide(controls);return;}
             MatchPolicy.Control hero=null,gold=null,blue=null;
             for(MatchPolicy.Control c:controls){
                 if(c.label().equals("DYRROTH")&&c.x()>w*.73&&c.y()>h*.10&&c.y()<h*.85)hero=c;

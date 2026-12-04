@@ -16,12 +16,34 @@ final class LobbySequenceProbe {
         check(!p.gameplay(c),"non-gameplay "+m);
         check(p.plan(c,t,W,H)==null&&p.plan(c,t+500,W,H)==null,"no taps "+m);
     }
+    static void popup(LobbyPolicy policy, List<Control> controls, long now, String expected){
+        var control=LobbyPolicy.dismissControl(controls,W,H);
+        check(control!=null && control.label().equals(expected),"popup target "+expected);
+        check(policy.dismiss(control,now,W)==null,"requires second observation");
+        Move move=policy.dismiss(control,now+400,W);
+        check(move!=null,"confirmed popup");
+        policy.completed(move,now+500);
+        check(policy.dismiss(control,now+600,W)==null,"no immediate double tap");
+    }
     public static void main(String[] args)throws Exception{
         var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var home=list(c("Tienda",100,225),c("Preparación",395,649),c("Inventario",925,649),c("Modo",1105,658),c("Clasificatoria",1360,638),gold(1364,633));
         var a=step(p,home,1000,"Abrir Clasificatoria");check(a.control().x()>1200,"mode tile, not selector");
         var room=list(c("Clasificatoria",320,35),c("Clasificatoria Flexible 5v5",1170,33),c("Comenzar Juego",579,575),gold(576,571));
         step(p,room,3500,"Buscar partida");
+        int[] pixels=new int[384*173];
+        for(int i=-5;i<=5;i++){
+            pixels[(24+i)*384+335+i]=0xffffffff;
+            pixels[(24+i)*384+335-i]=0xffffffff;
+        }
+        var notice=LobbyVision.scan(pixels,384,173,W,H);
+        check(LobbyPolicy.dismissControl(notice,W,H)==null,"isolated X is not an ad");
+        notice.add(c("Anuncio",700,120));
+        popup(p,notice,4800,"HUD/CLOSE_X");
+        for(int y=12;y<139;y++)for(int x=56;x<=345;x++)
+            if(pixels[y*384+x]==0)pixels[y*384+x]=0xff707070;
+        var card=LobbyVision.scan(pixels,384,173,W,H);
+        check(LobbyPolicy.dismissControl(card,W,H)!=null,"image card with verified edges and X");
         var accept=list(c("26",769,300),c("9 / 10",771,344),c("Entrar",768,606),gold(766,603),c("Una vez en la batalla, no puedes descargar recursos adicionales",760,665));
         step(p,accept,6000,"Aceptar partida");
         var draft=list(c("Tiempo 00:30",164,42),c("Elige un héroe",768,292),c("Apariencias",1406,28),c("Dyrroth",1284,343),c("Fijar",1340,655),new Control("HUD/DYRROTH_PORTRAIT",1282,278));
@@ -35,8 +57,13 @@ final class LobbySequenceProbe {
         wait(p,list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300)),17500,"false HUD during load");
         var battle=list(c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300),new Control("MAP_ALLY_STRUCTURE",100,800),new Control("MAP_ENEMY_STRUCTURE",800,100));
         check(p.gameplay(battle),"real battle");p.observeMatch();
+        popup(p,list(c("Mensaje del sistema",600,110),c("Regresar",400,520)),92000,"REGRESAR");
+        check(p.inPlay()&&p.gameplay(battle),"resume same match");
+        popup(p,list(c("Aviso",600,110),c("Pulsa atrás para cerrar",600,520)),94500,"SYSTEM_BACK");
+        check(LobbyPolicy.dismissControl(list(c("Regresar",400,520)),W,H)==null,"no blind back");
         var rank=list(c("Puntos de Ascenso",410,320),c("Puntos de Protección",1230,320),c("Continuar",1276,635),gold(1274,631));
         step(p,rank,100000,"Volver al menú");
+        popup(p,list(c("Cerrar anuncio",1130,90)),101400,"CERRAR ANUNCIO");
         var award=list(c("Remontada Épica",299,522),c("Compartir",1270,590),c("Continuar",1362,640),gold(1360,637));
         step(p,award,103000,"Volver al menú");
         step(p,home,106000,"Abrir Clasificatoria");
