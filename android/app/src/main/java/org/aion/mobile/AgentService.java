@@ -784,15 +784,16 @@ public class AgentService extends AccessibilityService {
         final int width=copy.getWidth(),height=copy.getHeight();
         final long started=SystemClock.uptimeMillis(),operation=watch("HUD",1500);
         final MiniMapVision.HudReader reader=mapReader;
+        final boolean startup=lastMotionCompleted==0;
         hudWorker.execute(()->{
             boolean ok=true;
             MotionTrace.Scene scene=null;
-            try{scene=HudVision.add(copy,controls,reader);}catch(RuntimeException|OutOfMemoryError e){ok=false;}finally{hudInFlight.set(false);}
+            try{scene=HudVision.add(copy,controls,reader,startup);}catch(RuntimeException|OutOfMemoryError e){ok=false;}finally{hudInFlight.set(false);}
             final boolean good=ok;
             final MotionTrace.Scene measured=scene;
             ui.post(()->{
                 if(!done(operation,session)){copy.recycle();return;}
-                if(!good){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
+                if(!good){copy.recycle();releaseStick();motorReason="Error de procesamiento HUD";report("Recuperando visión");later(120);return;}
                 currentScene=measured;frameWidth=width;frameHeight=height;hudMs=SystemClock.uptimeMillis()-started;
                 handleFrame(copy,controls,session);
             });
@@ -1059,6 +1060,8 @@ public class AgentService extends AccessibilityService {
         final float priorX=motor.headingX(),priorY=motor.headingY();
         final boolean carry=!stick&&motor.keepFor(choice,controls,retainSafe(now));
         OnlinePolicy.Choice actual=choice;
+        GestureDescription.StrokeDescription stagedStart=null;
+        int ramp=0;
         if(stick){
             if(held==null){originX=x;originY=y;endX=x;endY=y;if(!compatibleGestures)motor.reset();}
             boolean reactive=choice.arm().startsWith("dodge/")||choice.arm().equals("tower/retreat")||choice.arm().equals("moveBack");
@@ -1082,7 +1085,11 @@ public class AgentService extends AccessibilityService {
             // One dispatch per interval: slide rapidly to the chosen analog
             // offset then remain there. First verify a finite stroke; only
             // promote to cross-gesture continuation once movement is observed.
-            if(!gestureBackend.continuous()){
+            if(!gestureBackend.continuous()&&held==null&&gestureBackend.stagedProbe()&&clearTravel&&!reactive&&command.durationMs()>=450){
+                ramp=gestureBackend.rampDuration(command.durationMs());
+                stagedStart=new GestureDescription.StrokeDescription(path,0,ramp,true);
+                held=stagedStart;builder.addStroke(stagedStart);
+            }else if(!gestureBackend.continuous()){
                 for(float[] point:MotorIntent.holdTail(endX,endY,endX-previousX,endY-previousY,command.durationMs(),gestureBackend.tailAmplitude()))
                     path.lineTo(Math.max(1,Math.min(sw-2,point[0])),Math.max(1,Math.min(sh-2,point[1])));
                 held=null;builder.addStroke(new GestureDescription.StrokeDescription(path,0,command.durationMs(),false));
@@ -1136,7 +1143,7 @@ public class AgentService extends AccessibilityService {
             Math.hypot(priorX-executed.move().dx(),priorY-executed.move().dy())>.08,
             choice.before().map(),executed.move().dx(),executed.move().dy());
         if(stick)motionTrace.trackScene(currentScene,executed);
-        boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
+        GestureResultCallback terminal=new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation||!operations.current(operation))return;
                 if(done(operation,session)){
@@ -1145,9 +1152,28 @@ public class AgentService extends AccessibilityService {
                 }
             }
             @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
-        },ui);
+        };
+        final GestureDescription.StrokeDescription first=stagedStart;
+        final int remaining=executed.move().duration()-ramp;
+        final float tx=endX,ty=endY;
+        GestureResultCallback callback=first==null?terminal:new GestureResultCallback(){
+            @Override public void onCompleted(GestureDescription g){
+                if(session!=generation||!operations.current(operation))return;
+                if(!focused()){awaitClientFocus();return;}
+                try{
+                    Path steady=new Path();steady.moveTo(tx,ty);
+                    var continuation=first.continueStroke(steady,0,remaining,false);
+                    held=null;
+                    motorReason="Joystick: rampa completada, contacto fijo "+remaining+" ms";
+                    if(!dispatchGesture(new GestureDescription.Builder().addStroke(continuation).build(),terminal,ui)
+                        &&done(operation,session))failedGesture(session);
+                }catch(RuntimeException e){if(done(operation,session))failedGesture(session);}
+            }
+            @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedGesture(session);}
+        };
+        boolean sent=dispatchGesture(gesture,callback,ui);
         if(sent&&stick){motionTrace.accepted(operation);motionTrace.moving(operation);motorReason="Android aceptó · origen "+Math.round(originX)+","+Math.round(originY)
-                +" → "+Math.round(endX)+","+Math.round(endY)+" · "+executed.move().duration()+" ms · "+gestureBackend.mode();}
+                +" → "+Math.round(endX)+","+Math.round(endY)+" · "+executed.move().duration()+" ms · "+gestureBackend.mode()+(first!=null?" · rampa + contacto fijo":"");}
         if(!sent&&done(operation,session))failedGesture(session);
         else if(sent&&stick&&Build.VERSION.SDK_INT>=30)
             prefetchMotion(operation,session,executed.move().duration(),SystemClock.uptimeMillis());

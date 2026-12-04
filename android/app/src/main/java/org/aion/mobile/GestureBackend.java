@@ -52,6 +52,10 @@ final class GestureBackend {
         if(mode!=Mode.FINITE_RECOVERY)return normal;
         return normal*switch(profile()){case 1 -> .94f;case 2 -> .62f;default -> .76f;};
     }
+    // The first contact uses a short real drag followed by an exact stationary
+    // continuation; rejection falls back to the original single finite stroke.
+    boolean stagedProbe(){return mode==Mode.FINITE_PROBE||mode==Mode.FINITE_RECOVERY&&profile()==2;}
+    int rampDuration(int duration){return Math.max(90,Math.min(140,duration/3));}
     float tailAmplitude(){return mode==Mode.FINITE_RECOVERY&&profile()==1?2f:4f;}
     String status(){return mode+" · perfil "+profile()+" · fallos "+failures+" · quieto "+stationary;}
 }

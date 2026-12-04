@@ -4,6 +4,7 @@ public final class GestureBackendProbe {
     public static void main(String[] args){
         var backend=new GestureBackend();
         check(backend.duration(400,true,false)>=950,"sustained first probe");
+        check(backend.stagedProbe()&&backend.rampDuration(950)==140,"short ramp then stationary contact");
         backend.completed();check(!backend.continuous(),"callback is not visual proof");
         backend.result(true);check(backend.continuous(),"verified movement promotes");
         check(backend.duration(620,false,false,true)==420,"combat feedback shortened only when continuous");
@@ -12,7 +13,7 @@ public final class GestureBackendProbe {
         check(backend.radius(100)<100,"alternate offset");
         for(int i=0;i<3;i++){backend.completed();backend.result(true);}
         check(backend.continuous(),"recovery promotion");
-        backend.failure();check(!backend.continuous(),"cancelled continuation fallback");
+        backend.failure();check(!backend.continuous()&&!backend.stagedProbe(),"cancelled continuation fallback");
         check(backend.duration(400,true,true)<=300,"reactive safety");
         backend.reset();backend.result(false);backend.result(false);
         float r1=backend.radius(100);int d1=backend.duration(400,true,false);

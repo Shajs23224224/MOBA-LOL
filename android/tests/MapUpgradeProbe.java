@@ -16,6 +16,15 @@ final class MapUpgradeProbe {
         for(int i=0;i<4;i++)c.add(new Control((i<2)^reverse?"MAP_ALLY_STRUCTURE":"MAP_ENEMY_STRUCTURE",x[i],y[i]));return c;
     }
     public static void main(String[] args){
+        // Reconstructed, non-identifying minimap coordinates from the stationary spawn regression.
+        var spawn=new ArrayList<Control>(List.of(new Control("MAP_SELF",117,899),new Control("MAP_ALLY_CORE",187,831),new Control("MAP_ENEMY_CORE",823,105)));
+        check(MiniMapVision.safeSpawn(spawn),"verified allied base supports fast vision");
+        spawn.add(new Control("MAP_ENEMY_HERO",200,800));
+        check(!MiniMapVision.safeSpawn(spawn),"nearby hostile vetoes fast vision");
+        spawn.remove(3);spawn.remove(0);
+        check(!MiniMapVision.safeSpawn(spawn),"missing self vetoes fast vision");
+        spawn.add(new Control("MAP_SELF",500,500));
+        check(!MiniMapVision.safeSpawn(spawn),"midfield vetoes fast vision");
         var mem=new OnlinePolicyProbe.Memory();
         var c=map(false);var a=MapOrientation.infer(c);check(a!=null&&a.x()>.6&&a.y()<-.6,"orientation from teams");
         var rev=MapOrientation.infer(map(true));check(rev!=null&&rev.x()<-.6&&rev.y()>.6,"reversed orientation");

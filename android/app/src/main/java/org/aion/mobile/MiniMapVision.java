@@ -7,6 +7,14 @@ import static org.aion.mobile.MatchPolicy.*;
  */
 final class MiniMapVision {
     record Component(int x,int y,int width,int height,int area,int centerX,int centerY,double rim,double core,int sectors){}
+    static boolean safeSpawn(List<MatchPolicy.Control> map){
+        var self=MatchPolicy.get(map,"MAP_SELF");var ally=MatchPolicy.get(map,"MAP_ALLY_CORE");var enemy=MatchPolicy.get(map,"MAP_ENEMY_CORE");
+        return self!=null&&ally!=null&&enemy!=null
+            &&Math.hypot(self.x()-ally.x(),self.y()-ally.y())<=150
+            &&Math.hypot(ally.x()-enemy.x(),ally.y()-enemy.y())>650
+            &&map.stream().noneMatch(c->c.label().startsWith("MAP_ENEMY")&&!c.label().equals("MAP_ENEMY_CORE")
+                &&Math.hypot(self.x()-c.x(),self.y()-c.y())<220);
+    }
     private static int color(int p){
         int r=(p>>>16)&255,g=(p>>>8)&255,b=p&255;
         if(r>140&&r>g*1.30&&r>b*1.18&&r-g>40)return 1;

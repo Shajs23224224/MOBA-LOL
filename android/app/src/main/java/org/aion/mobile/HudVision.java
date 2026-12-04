@@ -163,6 +163,9 @@ final class HudVision {
         }
     }
     static MotionTrace.Scene add(Bitmap source,List<MatchPolicy.Control> out,MiniMapVision.HudReader mapReader) {
+        return add(source,out,mapReader,false);
+    }
+    static MotionTrace.Scene add(Bitmap source,List<MatchPolicy.Control> out,MiniMapVision.HudReader mapReader,boolean startup) {
         if(source.getWidth()<source.getHeight() || source.getWidth()<256) return null;
         int h=Math.round(384f*source.getHeight()/source.getWidth());
         if(h<96)return null;
@@ -174,8 +177,6 @@ final class HudVision {
             Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
-            List<MatchPolicy.Control> heroSkills=DyrrothVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
-            List<MatchPolicy.Control> upgrades=UpgradeVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             MatchPolicy.Control hero=MatchPolicy.get(entities,"PLAYER");
             List<MatchPolicy.Control> hazards=ThreatVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),hero,entities);
             if(battle!=source)battle.recycle();
@@ -185,6 +186,28 @@ final class HudVision {
             if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
             if(stick==null)stick=v.mobileStickAnchor();
             int[] attack=v.sword();
+            // A verified safe allied spawn needs movement before optional skills/upgrade scans.
+            // Never bypass modal, threat, hero, or independent minimap checks.
+            boolean mapRead=false;
+            if(startup&&player!=null&&stick!=null&&attack!=null
+                &&MatchPolicy.get(entities,"HUD/HP_PERCENT")!=null
+                &&MatchPolicy.get(entities,"HUD/HP_PERCENT").barWidth()>=80&&!LobbyPolicy.strongMenu(out)
+                &&LobbyPolicy.dismissControl(out,source.getWidth(),source.getHeight())==null
+                &&MatchPolicy.get(out,"HUD/CLOSE_X")==null&&MatchPolicy.get(out,"HUD/PANEL_CLOSE_X")==null
+                &&entities.stream().noneMatch(c->c.label().startsWith("ENEMY"))
+                &&hazards.stream().noneMatch(c->!c.label().equals("THREAT/ORIGIN"))){
+                List<MatchPolicy.Control> map=new java.util.ArrayList<>();
+                readMap(source,mapReader,map);mapRead=true;
+                if(MiniMapVision.safeSpawn(map)){
+                    out.addAll(entities);out.addAll(hazards);out.addAll(map);v.terrain(player,source,out);
+                    addControls(source,out,h,stick,attack);
+                    return new MotionTrace.Scene(v.rgb,v.w,v.h,player[0],player[1]);
+                }
+                // The reader is stateful: don't read the same frame twice.
+                out.addAll(map);
+            }
+            List<MatchPolicy.Control> heroSkills=DyrrothVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            List<MatchPolicy.Control> upgrades=UpgradeVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             // The attack ring is lower than the ability arc. Reject any overlap with detected skill discs.
             if(attack==null)attack=v.ring(.79,.93,.76,.94,Math.max(h/8,(int)(h*.16)));
             if(attack!=null){
@@ -209,7 +232,13 @@ final class HudVision {
             if(attack!=null)v.icons(source,attack,out);
             out.removeIf(c->c.label().startsWith("ICON/")&&upgrades.stream().anyMatch(u->Math.hypot(c.x()-u.x(),c.y()-u.y())<source.getHeight()*.047));
             if(player!=null)v.terrain(player,source,out);
-            // Read the map at higher resolution: map coordinates never become screen tap positions.
+            if(!mapRead)readMap(source,mapReader,out);
+            addControls(source,out,h,stick,attack);
+            out.addAll(HudControls.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out));
+            return player==null?null:new MotionTrace.Scene(v.rgb,v.w,v.h,player[0],player[1]);
+        } finally { if(b!=source)b.recycle(); }
+    }
+    private static void readMap(Bitmap source,MiniMapVision.HudReader mapReader,List<MatchPolicy.Control> out){
             int sh=source.getHeight(),sw=source.getWidth();
             int mw=Math.min(sw,(int)(sh*.50)),mh=Math.min(sh,(int)(sh*.41));
             if(mw>=64&&mh>=52){
@@ -222,12 +251,11 @@ final class HudVision {
                     out.addAll(mapReader.read(pixels,targetW,targetH,Math.round(sh*scale)));
                 }finally{if(region!=crop)region.recycle();if(crop!=source)crop.recycle();}
             }
+    }
+    private static void addControls(Bitmap source,List<MatchPolicy.Control> out,int h,int[] stick,int[] attack){
             String[] names={"JOYSTICK","ATTACK"};
             int[][] pts={stick,attack};
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)
                 out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
-            out.addAll(HudControls.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out));
-            return player==null?null:new MotionTrace.Scene(v.rgb,v.w,v.h,player[0],player[1]);
-        } finally { if(b!=source)b.recycle(); }
     }
 }

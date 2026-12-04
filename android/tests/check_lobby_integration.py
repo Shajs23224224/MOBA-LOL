@@ -58,3 +58,15 @@ assert handle.index('dismissControl') < handle.index('readLobby(copy,controls,se
 assert 'copy.recycle();decide(controls);return;' in handle
 assert 'now-lastCapture>3500' in decision
 print("Popup integration: confirmed close prioritised ahead of OCR and battle decision")
+
+# A finite safe startup drag has two dispatches but exactly one watchdog and
+# one terminal completion; Android rejection still uses the compatible backend.
+motor=source[source.index("private void sendAction("):]
+assert "gestureBackend.stagedProbe()" in motor
+assert "new GestureDescription.StrokeDescription(path,0,ramp,true)" in motor
+assert "first.continueStroke(steady,0,remaining,false)" in motor
+assert "dispatchGesture(gesture,callback,ui)" in motor
+assert "dispatchGesture(new GestureDescription.Builder().addStroke(continuation).build(),terminal,ui)" in motor
+assert "HudVision.add(copy,controls,reader,startup)" in source
+assert "MiniMapVision.safeSpawn(map)" in hud and "LobbyPolicy.dismissControl(out" in hud
+print("Startup: verified spawn fast path, staged joystick, callback ownership and fallback")
