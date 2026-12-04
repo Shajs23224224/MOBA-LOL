@@ -23,7 +23,7 @@ final class LobbyPolicy {
     private String note="Esperando menú",last="",candidate="";
     private Control candidateControl;private long candidateAt,lastAt=-10000,queuedAt=-100000;
     private boolean played,finished,heroTapped,filterTapped,lockWasVisible,modeVerified,dyrrothConfirmed;
-    private long heroAt;
+    private long heroAt,entrySentAt=-100000;
     private boolean enteredRequestedMode;
     private int rosterSwipes;
     static final String SEARCH_ROSTER="Buscar a Dyrroth en la lista";
@@ -32,6 +32,7 @@ final class LobbyPolicy {
     LobbyPolicy(Mode mode,boolean repeat){this.mode=mode;this.repeat=repeat;}
     String status(){return mode.title+" · Dyrroth · "+note;}
     private static final String[] START={"INICIAR PARTIDA","BUSCAR PARTIDA","START MATCH","FIND MATCH","START GAME","MATCH UP","MATCHUP","INICIAR","START","COMENZAR","COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZAR JUEG0","COMENZAR A JUGAR","COMENZAR PARTIDA"};
+    private static final String[] ENTRY={"ENTRAR","ENTER","JOIN","ENTRAR A LA PARTIDA","ENTRAR EN LA PARTIDA","ENTRAR A PARTIDA","ENTRAR AL JUEGO","ENTRAR AHORA","ENTER MATCH","JOIN MATCH"};
     private static final String[] ACCEPT_MATCH={"ACEPTAR PARTIDA","ACCEPT MATCH","MATCH FOUND ACCEPT","ACEPTAR ENCUENTRO"};
     private static final String[] FOUND={"PARTIDA ENCONTRADA","MATCH FOUND","ENCUENTRO ENCONTRADO","CONFIRMAR PARTIDA","CONFIRM MATCH","MATCH SUCCESSFUL","EMPAREJAMIENTO EXITOSO"};
     private static final String[] LOCK={"FIJAR CAMPEON","CONFIRMAR CAMPEON","LOCK IN","CONFIRM HERO","CONFIRMAR HEROE","FIJAR HEROE","BLOQUEAR HEROE","CONFIRMAR SELECCION","FIJAR"};
@@ -131,7 +132,7 @@ final class LobbyPolicy {
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
     boolean gameplay(List<Control> c){
-        if(strongMenu(c))return false;
+        if(strongMenu(c)||((phase==Phase.QUEUE||phase==Phase.DRAFT)&&has(c,ENTRY)))return false;
         boolean stick=has(c,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO"),atk=has(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
         boolean player=has(c,"PLAYER","JUGADOR");
         boolean map=has(c,"MAP_ALLY_STRUCTURE","MAP_ALLY_CORE")&&has(c,"MAP_ENEMY_STRUCTURE","MAP_ENEMY_CORE");
@@ -142,7 +143,7 @@ final class LobbyPolicy {
         return world||stick&&atk&&player||played&&!finished&&(stick||atk)&&(player||stick&&atk);
     }
     boolean useBattleVision(List<Control> controls){
-        if(!gameplay(controls)||has(controls,"HUD/MODE_SELECTOR"))return false;
+        if(phase==Phase.QUEUE||!gameplay(controls)||has(controls,"HUD/MODE_SELECTOR"))return false;
         boolean terrain=controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8;
         boolean battlefield=has(controls,"PLAYER","JUGADOR")&&(has(controls,"MAP_SELF")||terrain)
             &&has(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")
@@ -176,9 +177,9 @@ final class LobbyPolicy {
         if(m.name().equals("Aceptar partida")||m.name().equals("Buscar partida")||m.name().equals("Volver al menú"))
             rosterSwipes=0;
         if(m.name().equals("Buscar partida")||m.name().equals("Repetir modo confirmado")){
-            phase=Phase.QUEUE;queuedAt=now;modeVerified=true;finished=played=false;heroTapped=filterTapped=dyrrothConfirmed=false;
+            phase=Phase.QUEUE;queuedAt=now;entrySentAt=-100000;modeVerified=true;finished=played=false;heroTapped=filterTapped=dyrrothConfirmed=false;
         }
-        if(m.name().equals("Aceptar partida")){phase=Phase.DRAFT;queuedAt=now;heroTapped=filterTapped=dyrrothConfirmed=false;}
+        if(m.name().equals("Aceptar partida")){phase=Phase.DRAFT;queuedAt=now;entrySentAt=now;heroTapped=filterTapped=dyrrothConfirmed=false;}
         if(m.name().equals("Seleccionar Dyrroth")){phase=Phase.DRAFT;heroTapped=true;heroAt=now;}
         if(m.name().equals("Filtrar combatientes"))filterTapped=true;
         if(m.name().equals("Confirmar Dyrroth")){phase=Phase.LOCKED;dyrrothConfirmed=true;heroTapped=false;note="Dyrroth fijado · esperando preparación";}
@@ -193,6 +194,22 @@ final class LobbyPolicy {
         return region(c,w,h,l,r,t,b,"HUD/LOBBY_GOLD");
     }
     private static Control first(Control a,Control b){return a==null?b:a;}
+    boolean awaitingEntry(long now){
+        return phase==Phase.QUEUE&&now-queuedAt<300000
+            ||phase==Phase.DRAFT&&now-entrySentAt<12000&&!heroTapped;
+    }
+    /** Match-found dialogs may cover the center or lower third, depending on
+     * aspect ratio and client version. Never authorize an uncontextualized Enter. */
+    Control entryControl(List<Control> c,long now,int w,int h){
+        if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)
+            ||dismissControl(c,w,h)!=null||!(awaitingEntry(now)||acceptance(c)))return null;
+        return region(c,w,h,.20,.80,.30,.98,ENTRY);
+    }
+    boolean refineEntry(List<Control> c,long now,int w,int h){
+        return awaitingEntry(now)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
+            &&dismissControl(c,w,h)==null&&entryControl(c,now,w,h)==null
+            &&unique(c,w,h,ACCEPT_MATCH)==null;
+    }
     /** Exact text plus independent screen context; ambiguous/partial OCR still
      * goes through the existing crop path and every tap still needs two frames. */
     static boolean fastMenu(List<Control> c,int w,int h){
@@ -215,6 +232,11 @@ final class LobbyPolicy {
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);
         boolean room=has(c,START)||words(c,"CLASIFICATORIA FLEXIBLE","NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","JUEGA 2 PARTIDA");
+        // Prioritize the queued entry dialog even when the lobby remains visible
+        // behind it. A successful gesture is not proof the dialog disappeared:
+        // two new observations allow bounded retries until draft/loading.
+        Control confirmedEntry=entryControl(c,now,w,h);
+        if(confirmedEntry!=null)return propose("Aceptar partida",confirmedEntry,now,w);
         Control continuation=prompt(c,w,h);
         if(isResult||continuation!=null&&(played||finished)&&!isDraft&&!isAccept&&!isLoad&&!isHome&&!room){
             finished=true;phase=Phase.RESULTS;played=false;
@@ -242,10 +264,10 @@ final class LobbyPolicy {
         if(played&&!strongMenu(c))return waitFor("Esperando HUD de partida");
         if(played&&strongMenu(c))played=false;
         Control accept=unique(c,w,h,ACCEPT_MATCH);
-        Control enter=region(c,w,h,.30,.70,.71,.99,"ENTRAR","ENTER","JOIN");
+        Control enter=entryControl(c,now,w,h);
         if(accept==null&&(isAccept||now-queuedAt<90000&&has(c,"RECHAZAR","DECLINE","REJECT","RECHAZAR PARTIDA")&&!isDraft&&!has(c,BAN)))
             accept=unique(c,w,h,"ACEPTAR","ACCEPT");
-        if(!isDraft&&(isAccept||phase==Phase.QUEUE&&now-queuedAt<120000)){
+        if(!isDraft&&(isAccept||phase==Phase.QUEUE&&now-queuedAt<300000)){
             accept=first(accept,enter);
             if(accept==null&&isAccept)accept=gold(c,w,h,.30,.70,.77,.96);
         }
@@ -305,6 +327,9 @@ final class LobbyPolicy {
             }
             return waitFor("Esperando a Dyrroth en la lista de héroes");
         }
+        // An underlying home or mode screen must not overwrite the queue while
+        // waiting for the match-found dialog OCR.
+        if(phase==Phase.QUEUE&&now-queuedAt<300000)return waitFor("Emparejando · buscando Entrar");
         if(isSelector){
             phase=Phase.HOME;queuedAt=-100000;
             // The selector offers modes, so only a confirmed label for the configured mode is actionable.

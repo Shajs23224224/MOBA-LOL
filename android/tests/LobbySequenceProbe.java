@@ -51,6 +51,18 @@ final class LobbySequenceProbe {
         var splitStart=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         step(splitStart,home,1000,"Abrir Clasificatoria");
         step(splitStart,list(c("Comenzar",1090,571),c("Jueg0",1170,571)),3000,"Buscar partida");
+        var queued=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        step(queued,room,1000,"Buscar partida");
+        wait(queued,home,2500,"lobby background remains queued");
+        var midEntry=list(c("Entrar",768,450),c("Tienda",100,225),c("Inventario",925,649),c("Joystick",100,550),c("Attack",1300,550),c("Player",760,300));
+        check(!queued.useBattleVision(midEntry),"queue keeps OCR active");
+        check(queued.entryControl(midEntry,3000,W,H)!=null,"middle entry with background");
+        step(queued,midEntry,3500,"Aceptar partida");
+        step(queued,midEntry,6500,"Aceptar partida");
+        var late=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        step(late,list(c("Clásica",320,35),c("Comenzar juego",579,575)),1000,"Buscar partida");
+        step(late,list(c("Entrar a la partida",768,390)),150000,"Aceptar partida");
+        check(!late.refineEntry(list(c("Elige un héroe",768,292)),151000,W,H),"draft stops entry crop");
         var draftSearch=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var hidden=list(c("Elige un héroe",768,292),c("Apariencias",1406,28),c("Fijar",1340,655));
         for(int page=0;page<12;page++){
