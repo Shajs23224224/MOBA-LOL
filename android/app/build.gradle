@@ -1,8 +1,13 @@
 plugins { id 'com.android.application' }
 def signingStore = providers.environmentVariable('AION_SIGNING_STORE').orNull
 def signingPassword = providers.environmentVariable('AION_SIGNING_PASSWORD').orNull
+def requireSigning = providers.environmentVariable('AION_REQUIRE_SIGNING').orNull == 'true'
 if ((signingStore == null) != (signingPassword == null)) {
     throw new GradleException('Set both AION_SIGNING_STORE and AION_SIGNING_PASSWORD.')
+}
+
+if (requireSigning && (signingStore == null || signingStore.isEmpty() || signingPassword == null || signingPassword.isEmpty())) {
+    throw new GradleException('Official updates require the persistent AION signing key.')
 }
 
 android {
@@ -14,6 +19,7 @@ android {
         targetSdk 35
         versionCode 4700
         versionName '0.47.0'
+        manifestPlaceholders = [aionAppLabel: signingStore == null ? 'AION TEST' : 'AION', aionServiceLabel: signingStore == null ? 'AION TEST · Control del cliente' : 'AION · Control del cliente']
     }
     if (signingStore != null) {
         signingConfigs {
@@ -26,6 +32,9 @@ android {
             }
         }
         buildTypes.debug.signingConfig = signingConfigs.aion
+    } else {
+        buildTypes.debug.applicationIdSuffix = '.test'
+        buildTypes.debug.versionNameSuffix = '-test'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

@@ -4,6 +4,12 @@ on:
     branches: [main, aion-mobile-session-0110, aion-stabilization-0431, aion-cals-0440]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      test_only:
+        description: 'Build isolated AION TEST (never an update of official AION)'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -85,23 +91,24 @@ jobs:
           java -cp "$RUNNER_TEMP/lab" org.aion.mobile.WorldSimulation
       - name: Check lobby Android integration isolation
         run: python3 android/tests/check_lobby_integration.py
+      - name: Test official APK signing guards
+        run: python3 android/tests/check_signing_integration.py
       - name: Android compile and lint
         env:
           AION_SIGNING_KEY_B64: ${{ secrets.AION_SIGNING_KEY_B64 }}
           AION_SIGNING_PASSWORD: ${{ secrets.AION_SIGNING_PASSWORD }}
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/aion-cals-0440 ]]; then
-            env -u AION_SIGNING_KEY_B64 -u AION_SIGNING_PASSWORD \
-              gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
-            exit
-          fi
-          if [[ -z "$AION_SIGNING_KEY_B64" || -z "$AION_SIGNING_PASSWORD" ]]; then
-            echo "::warning::Persistent signing unavailable. Building a TEST APK only; it may require a clean install."
+          if [[ "$GITHUB_REF" != refs/heads/aion-cals-0440 || "${{ inputs.test_only }}" == true ]]; then
             echo "AION_TEST_ONLY=true" >> "$GITHUB_ENV"
             env -u AION_SIGNING_KEY_B64 -u AION_SIGNING_PASSWORD \
               gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
             exit
           fi
+          if [[ -z "$AION_SIGNING_KEY_B64" || -z "$AION_SIGNING_PASSWORD" ]]; then
+            echo "::error::Official APK blocked: configure the persistent AION key. No incompatible APK will be published."
+            exit 1
+          fi
+          export AION_REQUIRE_SIGNING=true
           umask 077
           export AION_SIGNING_STORE="$(mktemp "$RUNNER_TEMP/aion-signing.XXXXXX")"
           trap 'rm -f -- "$AION_SIGNING_STORE"' EXIT
@@ -113,7 +120,11 @@ jobs:
           AION_SIGNING_CERT_SHA256: ${{ vars.AION_SIGNING_CERT_SHA256 }}
         run: |
           cd android/app/build/outputs/apk/debug
-          if [[ "$GITHUB_REF" == refs/heads/aion-cals-0440 && "${AION_TEST_ONLY:-}" != true ]]; then
+          apk_id="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app-debug.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+          if [[ "${AION_TEST_ONLY:-}" == true ]]; then
+            [[ "$apk_id" == org.aion.mobile.test ]] || { echo "::error::Test APK must use an isolated package."; exit 1; }
+          else
+            [[ "$apk_id" == org.aion.mobile ]] || { echo "::error::Official package identifier changed."; exit 1; }
             report="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app-debug.apk)"
             actual="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }' <<< "$report")"
             if [[ ! "$AION_SIGNING_CERT_SHA256" =~ ^[a-f0-9]{64}$ || "$actual" != "$AION_SIGNING_CERT_SHA256" ]]; then
@@ -122,8 +133,8 @@ jobs:
             fi
           fi
           if [[ "${AION_TEST_ONLY:-}" == true ]]; then
-            cp app-debug.apk AION-0.47.0-test-debug.apk
-            sha256sum AION-0.47.0-test-debug.apk > SHA256SUMS.txt
+            cp app-debug.apk AION-isolated-TEST-debug.apk
+            sha256sum AION-isolated-TEST-debug.apk > SHA256SUMS.txt
           else
             cp app-debug.apk AION-debug.apk
             sha256sum AION-debug.apk > SHA256SUMS.txt

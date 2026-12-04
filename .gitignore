@@ -12,3 +12,9 @@ android/local.properties
 android/**/build/
 *.aion
 *.apk
+
+# Never commit Android signing material
+*.jks
+*.keystore
+*.p12
+*.pkcs12
