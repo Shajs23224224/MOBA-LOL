@@ -13,11 +13,12 @@ final class CombatSequence {
         double[] c=model.context(choices.get(0).before());
         Node initial=new Node(c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7],ready,debuff,recast,true,0);
         double[][] forecasts=new double[5][];
-        for(var ch:choices){int a=CombatPredictor.action(ch.arm());if(a>=0){double[] v=model.outcomes(ch);if(forecasts[a]==null||v[0]>forecasts[a][0])forecasts[a]=v;}}
+        double[][] evaluatedForecasts=new double[choices.size()][];
+        for(int i=0;i<choices.size();i++){var ch=choices.get(i);int a=CombatPredictor.action(ch.arm());if(a>=0){double[] v=model.outcomes(ch);evaluatedForecasts[i]=v;if(forecasts[a]==null||v[0]>forecasts[a][0])forecasts[a]=v;}}
         for(int i=0;i<choices.size();i++){
             var ch=choices.get(i);int a=CombatPredictor.action(ch.arm());
             if(a<0)a=ch.move().name().contains("retirada")?RESET:ch.move().name().contains("flanqueo")?FLANK:APPROACH;
-            double[] predicted=a<5?model.outcomes(ch):null;
+            double[] predicted=evaluatedForecasts[i];
             Step root=transition(initial,a,predicted,true);
             if(root==null){out[i]=-.9;continue;}
             // Score only the first action, discounted by the best feasible continuation.

@@ -91,8 +91,11 @@ jobs:
             exit
           fi
           if [[ -z "$AION_SIGNING_KEY_B64" || -z "$AION_SIGNING_PASSWORD" ]]; then
-            echo "::error::Configure the persistent AION signing key with android/setup-signing.sh."
-            exit 1
+            echo "::warning::Persistent signing unavailable. Building a TEST APK only; it may require a clean install."
+            echo "AION_TEST_ONLY=true" >> "$GITHUB_ENV"
+            env -u AION_SIGNING_KEY_B64 -u AION_SIGNING_PASSWORD \
+              gradle -p android --no-daemon :app:assembleDebug :app:lintDebug
+            exit
           fi
           umask 077
           export AION_SIGNING_STORE="$(mktemp "$RUNNER_TEMP/aion-signing.XXXXXX")"
@@ -105,7 +108,7 @@ jobs:
           AION_SIGNING_CERT_SHA256: ${{ vars.AION_SIGNING_CERT_SHA256 }}
         run: |
           cd android/app/build/outputs/apk/debug
-          if [[ "$GITHUB_REF" == refs/heads/aion-cals-0440 ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/aion-cals-0440 && "${AION_TEST_ONLY:-}" != true ]]; then
             report="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app-debug.apk)"
             actual="$(awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ { print $2 }' <<< "$report")"
             if [[ ! "$AION_SIGNING_CERT_SHA256" =~ ^[a-f0-9]{64}$ || "$actual" != "$AION_SIGNING_CERT_SHA256" ]]; then
@@ -113,13 +116,18 @@ jobs:
               exit 1
             fi
           fi
-          cp app-debug.apk AION-debug.apk
-          sha256sum AION-debug.apk > SHA256SUMS.txt
+          if [[ "${AION_TEST_ONLY:-}" == true ]]; then
+            cp app-debug.apk AION-0.46.7-test-debug.apk
+            sha256sum AION-0.46.7-test-debug.apk > SHA256SUMS.txt
+          else
+            cp app-debug.apk AION-debug.apk
+            sha256sum AION-debug.apk > SHA256SUMS.txt
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: AION-Android-debug
+          name: ${{ env.AION_TEST_ONLY == 'true' && 'AION-Android-TEST-debug' || 'AION-Android-debug' }}
           path: |
-            android/app/build/outputs/apk/debug/AION-debug.apk
+            android/app/build/outputs/apk/debug/AION*-debug.apk
             android/app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

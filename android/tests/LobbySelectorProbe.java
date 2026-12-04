@@ -8,6 +8,10 @@ final class LobbySelectorProbe {
         // c() normalizes slash markers, use a raw vision signal.
         menu.add(new Control("HUD/MODE_SELECTOR",1024,346));
         check(LobbyPolicy.strongMenu(menu),"selector recognized");
+        check(LobbyPolicy.fastMenu(menu,1500,680),"exact selector skips redundant OCR");
+        check(!LobbyPolicy.fastMenu(list(new Control("HUD/MODE_SELECTOR",1024,346),c("Clasificatoria",1024,405)),1500,680),"partial OCR requires refinement");
+        check(LobbyPolicy.fastMenu(list(c("Clásica",320,35),c("Comenzar Juego",579,575)),1500,680),"exact room start can use fast path");
+        check(!LobbyPolicy.fastMenu(list(c("Comenzar Juego",579,575)),1500,680),"room button without mode confirmation is not fast path");
         var ranked=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var classic=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
         check(step(ranked,menu,1000,"Elegir Clasificatoria").control().y()==405,"rank card");

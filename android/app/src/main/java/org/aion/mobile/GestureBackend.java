@@ -28,7 +28,13 @@ final class GestureBackend {
     /** Keep one ACTION_DOWN through an extended gesture. Only in a safe
      * corridor extend the first/recovery stroke; reactive motions remain brief. */
     int duration(int planned,boolean safe,boolean reactive){
+        return duration(planned,safe,reactive,false);
+    }
+    int duration(int planned,boolean safe,boolean reactive,boolean combat){
         if(reactive)return Math.max(120,Math.min(300,planned));
+        // Reassess a moving enemy sooner without shortening safe exploration
+        // or lifting an already continued pointer.
+        if(combat&&continuous())return Math.max(320,Math.min(420,planned));
         if(safe&&!continuous())return Math.max(950,Math.min(1350,planned));
         return Math.max(320,Math.min(continuous()?700:850,planned));
     }

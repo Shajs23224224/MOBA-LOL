@@ -57,15 +57,22 @@ final class AdaptiveBrain {
         double[] bonus=world.bonuses(choices);if(choices.isEmpty()||dynamics.samples()<24)return bonus;
         float[] s=LearnedDynamics.state(choices.get(0).before());boolean[] legal=new boolean[LearnedDynamics.ACTIONS];
         for(var c:choices)if(supports(c))legal[LearnedDynamics.action(c)]=true;
-        int[] visits=dynamics.search(s,legal,actor.probabilities(s,legal),actor,64);searches++;
-        for(int i=0;i<choices.size();i++){
-            var c=choices.get(i);if(!supports(c))continue;int a=LearnedDynamics.action(c);
-            if(dynamics.counts[a]<3)continue;
+        int legalCount=0;for(boolean permitted:legal)if(permitted)legalCount++;
+        if(legalCount==0)return bonus;
+        // Bounded combat PUCT; each new observation replans. Identical action
+        // classes share their predicted transition rather than rerunning it for
+        // each aim variant.
+        int budget=legalCount==1?8:24;
+        int[] visits=dynamics.search(s,legal,actor.probabilities(s,legal),actor,budget);searches++;
+        double[] byAction=new double[legal.length];
+        for(int a=0;a<legal.length;a++){
+            if(!legal[a]||dynamics.counts[a]<3)continue;
             var predicted=dynamics.predict(s,a);float confidence=dynamics.counts[a]/(dynamics.counts[a]+12f);
-            // Prefer predicted damage dealt over damage received; confidence gates learned influence.
             double trade=(s[2]-predicted.next()[2])-(s[1]-predicted.next()[1])*1.5;
-            bonus[i]+=learning.trust()*confidence*(.32*visits[a]/64+.28*predicted.reward()+.4*trade+.25*council.score(s,a));
-        }return bonus;
+            byAction[a]=learning.trust()*confidence*(.32*visits[a]/budget+.28*predicted.reward()+.4*trade+.25*council.score(s,a));
+        }
+        for(int i=0;i<choices.size();i++)if(supports(choices.get(i)))bonus[i]+=byAction[LearnedDynamics.action(choices.get(i))];
+        return bonus;
     }
     static boolean movement(OnlinePolicy.Choice c){return c.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK")||c.arm().equals("skill2travel")||c.arm().equals("skill2dodge")||c.arm().equals("skill2escape");}
     static boolean supports(OnlinePolicy.Choice c){return CombatNetwork.supports(c)||c.before().structure()!=null&&TargetSafety.offensive(c)&&c.arm().startsWith("tower/")||movement(c)&&c.before().player()!=null&&(c.before().goal()!=null||c.before().map()!=null||c.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK"));}

@@ -193,6 +193,23 @@ final class LobbyPolicy {
         return region(c,w,h,l,r,t,b,"HUD/LOBBY_GOLD");
     }
     private static Control first(Control a,Control b){return a==null?b:a;}
+    /** Exact text plus independent screen context; ambiguous/partial OCR still
+     * goes through the existing crop path and every tap still needs two frames. */
+    static boolean fastMenu(List<Control> c,int w,int h){
+        if(result(c)||loading(c)||dismissControl(c,w,h)!=null)return false;
+        if(acceptance(c))return unique(c,w,h,ACCEPT_MATCH)!=null
+            ||region(c,w,h,.30,.70,.71,.99,"ENTRAR","ENTER","JOIN","ACEPTAR","ACCEPT")!=null;
+        if(draft(c))return unique(c,w,h,LOCK)!=null &&
+            (region(c,w,h,.73,.99,.10,.85,"DYRROTH")!=null
+             ||region(c,w,h,.15,.65,0,.24,"DYRROTH")!=null
+             ||has(c,"SELECTED/DYRROTH"));
+        if(selector(c))return has(c,Mode.CLASSIC.labels)&&has(c,Mode.RANKED.labels);
+        if(home(c))return region(c,w,h,.76,.99,.80,.99,Mode.CLASSIC.labels)!=null
+            ||region(c,w,h,.76,.99,.80,.99,Mode.RANKED.labels)!=null
+            ||unique(c,w,h,MODE_MENU)!=null;
+        return region(c,w,h,.10,.98,.57,.96,"COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZAR PARTIDA","INICIAR PARTIDA","START GAME","START MATCH")!=null
+            && (has(c,Mode.CLASSIC.labels)||has(c,Mode.RANKED.labels));
+    }
     Move plan(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);

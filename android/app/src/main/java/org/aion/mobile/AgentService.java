@@ -470,6 +470,14 @@ public class AgentService extends AccessibilityService {
             }
             motorReason="Captura antigua "+(now-lastCapture)+" ms";report("Actualizando imagen de partida");later(40);return;
         }
+        // An explicit, unobstructed menu can be handled before battlefield inference.
+        // Preserve post-match accounting and the expanded-map close path.
+        if(!gameplay && !lobby.inPlay() && LobbyPolicy.fastMenu(controls,width,displayHeight)){
+            releaseStick();
+            MatchPolicy.Move menu=lobby.plan(controls,now,width,displayHeight);
+            if(menu!=null){actLobby(menu);return;}
+            report(lobby.status());later(100);return;
+        }
         TargetSafety.sanitize(controls,width);
         mapTracker.stabilize(controls,now);
         learner.structures.fuse(controls,width,now);
@@ -538,7 +546,7 @@ public class AgentService extends AccessibilityService {
             int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
             MatchPolicy.Move menu=lobby.plan(controls,now,width,height);
             if(menu!=null){actLobby(menu);return;}
-            motorReason="Fuera de partida · "+lobby.status();report(lobby.status());later(300);return;
+            motorReason="Fuera de partida · "+lobby.status();report(lobby.status());later(120);return;
         }
         if(state.player()==null&&MatchPolicy.get(controls,"ATTACK")==null){releaseStick();motorReason="HUD/personaje sin confirmar";report("Esperando reaparición o HUD confirmado");later(250);return;}
         if(now<recallWatchUntil&&state.enemy()==null&&learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
@@ -560,7 +568,7 @@ public class AgentService extends AccessibilityService {
         var mapInspect=hudActions.map(controls,state,now,!motor.moving()&&!learner.tactics.threatened(now)&&!learner.towers.dangerous());
         if(mapInspect!=null&&now-lastCapture<650){act(mapInspect,controls,now);return;}
         // Execute a ready first hit before model search consumes the frame budget.
-        if(!learner.towers.dangerous()&&!learner.dyrroth.casting(now)&&!learner.dyrroth.waiting(now)){
+        if(!learner.dyrroth.active()&&!learner.towers.dangerous()&&!learner.dyrroth.casting(now)&&!learner.dyrroth.waiting(now)){
             var opening=learner.tactics.openingAttack(controls,state,now);
             if(opening!=null&&learner.gate.permit(opening,controls,state,now,learner.dyrroth.active(),false)){
                 act(opening,controls,now);return;
@@ -835,6 +843,9 @@ public class AgentService extends AccessibilityService {
                 if(portrait.label().startsWith("HUD/"))controls.add(portrait);
                 if(small!=copy)small.recycle();
             }
+            if(lobby.fastMenu(controls,w,h) && !lobby.inPlay()){
+                copy.recycle();decide(controls);return;
+            }
             if(MatchPolicy.get(controls,"HUD/MODE_SELECTOR")!=null){
                 // Full-screen OCR often misses the blue card or reads its accented letters incorrectly.
                 readModeCard(copy,controls,session,0);return;
@@ -930,7 +941,7 @@ public class AgentService extends AccessibilityService {
         final long operation=watch("gesto menú",move.duration()+1200L);
         try{
             if(!dispatchGesture(gesture,new GestureResultCallback(){
-                @Override public void onCompleted(GestureDescription g){if(done(operation,session)){gestureFailures=0;lobby.completed(move,SystemClock.uptimeMillis());later(350);}}
+                @Override public void onCompleted(GestureDescription g){if(done(operation,session)){gestureFailures=0;lobby.completed(move,SystemClock.uptimeMillis());later(120);}}
                 @Override public void onCancelled(GestureDescription g){if(done(operation,session))failedLobbyGesture(session);}
             },ui)&&done(operation,session))failedLobbyGesture(session);
         }catch(RuntimeException err){if(done(operation,session))failedLobbyGesture(session);}
@@ -1013,7 +1024,7 @@ public class AgentService extends AccessibilityService {
                 command=motor.command(m.dx(),m.dy(),m.duration(),true);
                 if(!learner.towers.safeDirection(command.x(),command.y(),false)){releaseStick();later(40);return;}
             }
-            int feedback=gestureBackend.duration(command.durationMs(),clearTravel,reactive);
+            int feedback=gestureBackend.duration(command.durationMs(),clearTravel,reactive,choice.before().enemy()!=null);
             command=new MotorIntent.Command(command.x(),command.y(),feedback);
             actual=new OnlinePolicy.Choice(new MatchPolicy.Move(m.name(),m.control(),command.x(),command.y(),command.durationMs()),choice.arm(),choice.before());
             radius=gestureBackend.radius(radius);

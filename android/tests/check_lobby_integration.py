@@ -13,7 +13,7 @@ assert 'badge.setText("Detener AION")' in report
 menu = section("private void actLobby(", "private void failedLobbyGesture(")
 assert 'watch("gesto menú"' in menu
 assert 'lobby.completed(move,SystemClock.uptimeMillis())' in menu
-assert 'done(operation,session)' in menu and 'later(350)' in menu
+assert 'done(operation,session)' in menu and 'later(120)' in menu
 assert 'gestureBackend' not in menu and 'sendAction(' not in menu
 assert 'failedLobbyGesture(session)' in menu
 failure = section("private void failedLobbyGesture(", "private boolean retainSafe(")
