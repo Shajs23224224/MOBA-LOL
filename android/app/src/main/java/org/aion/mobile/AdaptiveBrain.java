@@ -68,7 +68,7 @@ final class AdaptiveBrain {
         }return bonus;
     }
     static boolean movement(OnlinePolicy.Choice c){return c.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK")||c.arm().equals("skill2travel")||c.arm().equals("skill2dodge")||c.arm().equals("skill2escape");}
-    static boolean supports(OnlinePolicy.Choice c){return CombatNetwork.supports(c)||c.before().structure()!=null&&TargetSafety.offensive(c)&&c.arm().startsWith("tower/")||movement(c)&&c.before().player()!=null&&(c.before().goal()!=null||c.before().map()!=null);}
+    static boolean supports(OnlinePolicy.Choice c){return CombatNetwork.supports(c)||c.before().structure()!=null&&TargetSafety.offensive(c)&&c.arm().startsWith("tower/")||movement(c)&&c.before().player()!=null&&(c.before().goal()!=null||c.before().map()!=null||c.move().control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK"));}
     void completed(OnlinePolicy.Choice c){
         executed=proposed!=null && proposed.before==c.before() && proposed.arm.equals(c.arm())?proposed:null;
         proposed=null;

@@ -162,10 +162,10 @@ final class HudVision {
             out.add(new MatchPolicy.Control("SCENE",col,row,luma(x,y)));
         }
     }
-    static void add(Bitmap source,List<MatchPolicy.Control> out,MiniMapVision.HudReader mapReader) {
-        if(source.getWidth()<source.getHeight() || source.getWidth()<256) return;
+    static MotionTrace.Scene add(Bitmap source,List<MatchPolicy.Control> out,MiniMapVision.HudReader mapReader) {
+        if(source.getWidth()<source.getHeight() || source.getWidth()<256) return null;
         int h=Math.round(384f*source.getHeight()/source.getWidth());
-        if(h<96)return;
+        if(h<96)return null;
         Bitmap b=Bitmap.createScaledBitmap(source,384,h,true);
         try {
             HudVision v=new HudVision(b);
@@ -191,7 +191,7 @@ final class HudVision {
                 int ax=attack[0]*source.getWidth()/384,ay=attack[1]*source.getHeight()/h;
                 if(heroSkills.stream().anyMatch(c->c.label().startsWith("HUD/DYRROTH_SLOT/")&&Math.hypot(c.x()-ax,c.y()-ay)<source.getWidth()*.04))attack=null;
             }
-            if(stick==null && attack==null)return;
+            if(stick==null && attack==null)return null;
             out.addAll(entities);
             out.addAll(upgrades);
             out.addAll(heroSkills);
@@ -217,6 +217,7 @@ final class HudVision {
             for(int i=0;i<pts.length;i++)if(pts[i]!=null)
                 out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
             out.addAll(HudControls.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out));
+            return player==null?null:new MotionTrace.Scene(v.rgb,v.w,v.h,player[0],player[1]);
         } finally { if(b!=source)b.recycle(); }
     }
 }

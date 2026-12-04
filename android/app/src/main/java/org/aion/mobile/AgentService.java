@@ -62,6 +62,7 @@ public class AgentService extends AccessibilityService {
     // Independent screenshot ticket: never replace a gesture watchdog with a capture.
     private final OperationWatchdog prefetchOps=new OperationWatchdog();
     private final MotionCapture motionCapture=new MotionCapture();
+    private MotionTrace.Scene currentScene;
     private final MotionTrace motionTrace=new MotionTrace();
     private Bitmap prefetched;
     private long prefetchedAt,prefetchedRequested;
@@ -293,7 +294,7 @@ public class AgentService extends AccessibilityService {
         strategy=new MatchStrategy(memory);navigation=new Navigation(memory);navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;upgrades=new SkillUpgrade(memory);mapTracker.reset();explorer=new CuriousExplorer(memory,learner.brain.memory);gestureFailures=0;operations.cancel();compatibleGestures=false;gestureBackend.reset();motorReason="Esperando HUD";balance.reset();motionCapture.reset();motionTrace.reset();
         reading=false;scanning=false;textLines=Collections.emptyList();objectSignals=Collections.emptyList();screenText="";textAt=0;objectsAt=0;lastRead=0;lastObjects=0;lastYolo=0;yoloFailed=false;
         visionStatus=new java.io.File(getFilesDir(),YoloRuntime.FILE).isFile()?"YOLO pendiente de inferencia":"OCR + aprendizaje visual activo · YOLO sin modelo importado";
-        targetTracker.reset();mapTracker.reset();mapReader=new MiniMapVision.HudReader();hudActions=new HudActionPolicy();actionFrame=List.of();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;lastScreenshotRequest=0;lastMotionCompleted=0;captureMs=hudMs=decisionMs=0;captureRetries=0;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg;sessionStarted=SystemClock.uptimeMillis(); lastObservation=""; entered=false; focusLostAt=-1; policy.reset(); later(350);
+        targetTracker.reset();mapTracker.reset();mapReader=new MiniMapVision.HudReader();hudActions=new HudActionPolicy();actionFrame=List.of();yoloTargets.reset();visionBusy=false;visionAt=0;cachedDetections=List.of();cachedLearning=List.of();towerLabel=null;towerTeam="";mission="";missionUntil=0;lastCapture=0;lastScreenshotRequest=0;lastMotionCompleted=0;captureMs=hudMs=decisionMs=0;captureRetries=0;currentScene=null;frameWidth=frameHeight=0;recallWatchUntil=0;target=pkg;sessionStarted=SystemClock.uptimeMillis(); lastObservation=""; entered=false; focusLostAt=-1; policy.reset(); later(350);
     }
     private void saveBrain(){
         if(learner==null||brainFile==null)return;
@@ -469,9 +470,11 @@ public class AgentService extends AccessibilityService {
             +" · Círculo verde: "+(mapSelf==null?"sin posición confirmada":(mapSelf.x()/10)+"%, "+(mapSelf.y()/10)+"%");
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,true,learner.dyrroth.targetLocked(now));
+        OnlinePolicy.Choice visualTravel=null;
         if(gameplay){
             int good=motionTrace.verified(),still=motionTrace.stationary();
             motionTrace.observe(mapSelf,lastCapture);
+            visualTravel=motionTrace.observeScene(currentScene,mapSelf,lastCapture);
             if(motionTrace.verified()>good)gestureBackend.result(true);
             else if(motionTrace.stationary()>still)gestureBackend.result(false);
             if(!gestureBackend.continuous()&&held!=null){releaseStick();later(80);return;}
@@ -514,7 +517,7 @@ public class AgentService extends AccessibilityService {
         if(state.stage()>=0 && !MatchPolicy.inMatch(state.stage()))learner.discovery.reset();
         learner.discovery.observe(controls,state,now);
         learner.result(controls,state,now);
-        learner.observe(state,now);
+        learner.observe(state,now,visualTravel);
         if(!gameplay){
             var closeMap=hudActions.map(controls,state,now,false);
             if(closeMap!=null){act(closeMap,controls,now);return;}
@@ -752,12 +755,14 @@ public class AgentService extends AccessibilityService {
         final MiniMapVision.HudReader reader=mapReader;
         hudWorker.execute(()->{
             boolean ok=true;
-            try{HudVision.add(copy,controls,reader);}catch(RuntimeException|OutOfMemoryError e){ok=false;}finally{hudInFlight.set(false);}
+            MotionTrace.Scene scene=null;
+            try{scene=HudVision.add(copy,controls,reader);}catch(RuntimeException|OutOfMemoryError e){ok=false;}finally{hudInFlight.set(false);}
             final boolean good=ok;
+            final MotionTrace.Scene measured=scene;
             ui.post(()->{
                 if(!done(operation,session)){copy.recycle();return;}
                 if(!good){copy.recycle();releaseStick();report("Recuperando visión");later(120);return;}
-                frameWidth=width;frameHeight=height;hudMs=SystemClock.uptimeMillis()-started;
+                currentScene=measured;frameWidth=width;frameHeight=height;hudMs=SystemClock.uptimeMillis()-started;
                 handleFrame(copy,controls,session);
             });
         });
@@ -1050,6 +1055,7 @@ public class AgentService extends AccessibilityService {
         if(stick)motionTrace.begin(operation,now,executed.move().duration(),wasHeld,
             Math.hypot(priorX-executed.move().dx(),priorY-executed.move().dy())>.08,
             choice.before().map(),executed.move().dx(),executed.move().dy());
+        if(stick)motionTrace.trackScene(currentScene,executed);
         boolean sent=dispatchGesture(gesture,new GestureResultCallback(){
             @Override public void onCompleted(GestureDescription g){
                 if(session!=generation||!operations.current(operation))return;

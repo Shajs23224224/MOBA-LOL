@@ -5,7 +5,46 @@ import static org.aion.mobile.MatchPolicy.*;
 /** Regression for parallel capture scheduling, predictive pursuit and continued contact. */
 final class ContinuousMotionProbe {
     static void check(boolean good,String message){if(!good)throw new AssertionError(message);}
+    static MotionTrace.Scene scene(int offset, int hero, int seed, boolean local) {
+        int w=384,h=172;
+        int[] pixels=new int[w*h];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            int shifted=x-(local && (x>w/2 || y>h/2)?0:offset);
+            int hash=(shifted*73856093 ^ y*19349663 ^ seed)*0x45d9f3b;
+            int light=(hash ^ hash>>>16)&255;
+            pixels[y*w+x]=light*0x010101;
+        }
+        return new MotionTrace.Scene(pixels,w,h,hero,86);
+    }
+    static void terrainFeedback(){
+        var before=scene(0,192,0,false);
+        var moving=scene(-12,192,0,false);
+        check(before.result(moving,1,0)==1,"terrain movement aligned");
+        check(before.result(moving,-1,0)==0,"wrong direction");
+        check(before.result(scene(-12,180,0,false),1,0)<0,"camera moves hero and terrain together");
+        check(before.result(scene(-12,192,0,true),1,0)<=0,"local animation");
+        check(before.result(scene(0,192,123456,false),1,0)<=0,"scene cut");
+        var signals=new ArrayList<>(List.of(new Control("PLAYER",450,285,40),new Control("JOYSTICK",120,492),
+                new Control("ATTACK",851,493),new Control("PATH/0",1000,0,52)));
+        var state=OnlinePolicy.State.from(signals,1000);
+        var learner=new OnlinePolicy(new OnlinePolicyProbe.Memory());
+        var walk=new Navigation().localRecovery(signals,state,learner.towers);
+        var trace=new MotionTrace();
+        trace.begin(1,1000,650,false,false,null,1,0);
+        trace.trackScene(before,walk);
+        trace.accepted(1);trace.complete(1,false);learner.completed(walk,1650);
+        check(trace.observeScene(moving,null,800)==null,"stale frame");
+        var confirmed=trace.observeScene(moving,null,1700);
+        check(confirmed==walk && trace.verified()==1,"map-free visual confirmation");
+        check(trace.observeScene(moving,null,1800)==null,"single credit per gesture");
+        var backend=new GestureBackend();
+        backend.result(confirmed!=null);
+        check(backend.continuous(),"map-free continuous joystick");
+        learner.observe(state,1700,confirmed);
+        check(learner.brain.learning.verified()==1,"map-free movement reaches learning");
+    }
     public static void main(String[] args){
+        terrainFeedback();
         check(MotionCapture.requestDelay(620,1000,980)==485,"capture overlaps final portion of motion");
         check(MotionCapture.requestDelay(320,1000,900)==-1,"do not overlap a short reactive touch");
         check(MotionCapture.requestDelay(350,1000,1000)==-1,"respect capture throttle");

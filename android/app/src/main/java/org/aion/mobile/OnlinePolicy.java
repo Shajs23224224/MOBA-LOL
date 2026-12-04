@@ -150,7 +150,8 @@ final class OnlinePolicy {
         return a!=null && b!=null && Math.hypot(a.x()-b.x(),a.y()-b.y())<=width*.14;
     }
     private double change(int before,int after){return Math.max(-1,Math.min(1,(before-after)/8.0));}
-    void observe(State after,long now){
+    void observe(State after,long now){observe(after,now,null);}
+    void observe(State after,long now,Choice visualTravel){
         if(pending==null)return;
         if(pending.arm.equals("siege/farm")){discard();return;} // no hero/tower reward attribution to minion attacks
         Choice action=pending;
@@ -173,6 +174,10 @@ final class OnlinePolicy {
                 if(before.player!=null&&after.player!=null&&before.player.barWidth()>0&&after.player.barWidth()>0)reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
                 Float route=siege.takeFeedback();if(action.arm.equals("siege/route")&&route!=null)reward=route;
                 reward=Math.max(-1,Math.min(1,reward));
+            }else if(motor && action==visualTravel && before.enemy==null && after.enemy==null){
+                reward=.25;
+                if(before.player!=null && after.player!=null && before.player.barWidth()>0 && after.player.barWidth()>0)
+                    reward-=Math.max(0,change(before.player.barWidth(),after.player.barWidth()));
             }else if(!motor&&before.structure!=null&&before.enemy==null){
                 if(after.structure==null||!before.structure.label().equals(after.structure.label())||Math.hypot(before.structure.x()-after.structure.x(),before.structure.y()-after.structure.y())>before.screenWidth*.04||before.structure.barWidth()<=0||after.structure.barWidth()<=0){discard();return;}
                 reward=change(before.structure.barWidth(),after.structure.barWidth());

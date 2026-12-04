@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);
         LinearLayout layout=new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(24,32,24,32);
         android.widget.ImageView logo=new android.widget.ImageView(this); logo.setImageResource(R.drawable.aion_launcher); logo.setContentDescription("AION"); logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER); int size=(int)(120*getResources().getDisplayMetrics().density+.5f); LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size); lp.gravity=android.view.Gravity.CENTER_HORIZONTAL; layout.addView(logo,lp);
-        TextView title=new TextView(this); title.setText("AION | 0.46.3"); title.setTextSize(26); layout.addView(title);
+        TextView title=new TextView(this); title.setText("AION | 0.46.4"); title.setTextSize(26); layout.addView(title);
         TextView target=new TextView(this); target.setText("Cliente autorizado • sesión local"); layout.addView(target);
         button(layout,"SESIÓN AUTÓNOMA",v->startActivity(new Intent(this,SessionActivity.class)));
         button(layout,"ABRIR MOBILE LEGENDS",v->{if(!busy)openMobileLegends();});
