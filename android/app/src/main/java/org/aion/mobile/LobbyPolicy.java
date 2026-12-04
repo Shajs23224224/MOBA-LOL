@@ -76,27 +76,31 @@ final class LobbyPolicy {
         }return found;
     }
     static boolean noticeTitle(String text) {
-        return text.matches("(ANUNCIO(S)?|AVISO|MENSAJE|MENSAJE DEL SISTEMA|NOTIFICACION|NOVEDADES|PROMOCION|OFERTA ESPECIAL|ANNOUNCEMENT(S)?|NOTICE|MESSAGE|SYSTEM MESSAGE|NOTIFICATION|SPECIAL OFFER)( *[:!].*)?");
+        // Titles can contain a subtitle, punctuation or a campaign name.
+        String t=text.replaceAll("^[¡!¿? :]+","").trim();
+        return t.matches("(ANUNCIO(S)?|AVISO(S)?|MENSAJE(S)?( DEL SISTEMA)?|NOTIFICACION(ES)?|NOVEDADES|PROMOCION(ES)?|OFERTA (ESPECIAL|LIMITADA)|NOTICIAS|EVENTO(S)? (ESPECIAL(ES)?|LIMITADO(S)?|DE TEMPORADA)|NUEVO EVENTO|RECOMPENSA(S)? (DIARIA(S)?|DE INICIO DE SESION)|INICIO DE SESION DIARIO|BIENVENID[OA][S]?|REGISTRO DIARIO|ACTUALIZACION (DISPONIBLE|DEL JUEGO)|ANNOUNCEMENT(S)?|NOTICE(S)?|MESSAGE(S)?|SYSTEM MESSAGE|NOTIFICATION(S)?|SPECIAL OFFER|DAILY REWARD|LOGIN REWARD)([ :!].*)?");
     }
 
     static Control dismissControl(List<Control> controls, int width, int height) {
-        Control explicit = unique(controls,width,height,"CERRAR ANUNCIO","CERRAR AVISO","CERRAR MENSAJE",
-            "CLOSE AD","CLOSE ANNOUNCEMENT","DISMISS MESSAGE");
-        if (explicit != null) return explicit;
-        Control panel=region(controls,width,height,.5,1,0,.52,"HUD/PANEL_CLOSE_X");
-        if(panel!=null && !liveHud(controls) && !draft(controls) && !acceptance(controls) && !result(controls)
-                && !loading(controls) && !selector(controls)) return panel;
-        boolean notice = controls.stream().anyMatch(c -> noticeTitle(c.label())
-            && c.y() > 0 && c.y() < height * .60);
-        if (!notice) return null;
-        Control close = unique(controls,width,height,"CERRAR","CLOSE","DESCARTAR","DISMISS");
-        if (close != null) return close;
-        close = region(controls,width,height,.5,1,0,.52,"X","×","✕","✖","HUD/CLOSE_X","HUD/PANEL_CLOSE_X");
-        if (close != null) return close;
-        close = unique(controls,width,height,"ATRAS","REGRESAR","VOLVER","BACK","RETURN");
-        if (close != null) return close;
-        if (words(controls,"ATRAS PARA CERRAR","BACK TO CLOSE"))
-            return new Control("SYSTEM_BACK",0,0);
+        Control explicit=unique(controls,width,height,"CERRAR ANUNCIO","CERRAR AVISO","CERRAR MENSAJE","CERRAR VENTANA","CERRAR VENTANA EMERGENTE","BOTON CERRAR","CLOSE BUTTON",
+            "CERRAR POPUP","CLOSE AD","CLOSE ANNOUNCEMENT","CLOSE POPUP","DISMISS MESSAGE");
+        if(explicit!=null)return explicit;
+        boolean notice=controls.stream().anyMatch(c->noticeTitle(c.label())&&c.y()>0&&c.y()<height*.72);
+        boolean protectedScreen=liveHud(controls)||draft(controls)||acceptance(controls)||result(controls)
+            ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
+        Control panel=unique(controls,width,height,"HUD/PANEL_CLOSE_X");
+        if(panel!=null&&!protectedScreen)return panel;
+        Control close=unique(controls,width,height,"CERRAR","CLOSE","DESCARTAR","DISMISS");
+        // A literal Close is actionable in a menu, but never substitute it for
+        // the real Enter, hero selection, result or an active combat HUD.
+        if(close!=null&&(notice||!protectedScreen))return close;
+        if(!notice)return null;
+        if(panel!=null)return panel;
+        close=unique(controls,width,height,"X","×","✕","✖","HUD/CLOSE_X");
+        if(close!=null)return close;
+        close=unique(controls,width,height,"ATRAS","REGRESAR","VOLVER","BACK","RETURN","OMITIR","SKIP","AHORA NO","NOT NOW","MAS TARDE","LATER");
+        if(close!=null)return close;
+        if(words(controls,"ATRAS PARA CERRAR","BACK TO CLOSE"))return new Control("SYSTEM_BACK",0,0);
         return null;
     }
 
@@ -191,8 +195,8 @@ final class LobbyPolicy {
     private Move waitFor(String reason){note=reason;candidate="";return null;}
     private Move propose(String action,Control c,long now,int w){
         if(c==null)return waitFor("Botón no confirmado: "+action);
-        String key=action+" / "+(action.equals("Buscar partida")||action.equals("Aceptar partida")?action:c.label());
-        if(last.equals(key)&&now-lastAt<(action.equals(SEARCH_ROSTER)?450:1800))return waitFor("Esperando respuesta: "+action);
+        String key=action+" / "+(action.equals("Buscar partida")||action.equals("Aceptar partida")||action.equals("Cerrar aviso")?action:c.label());
+        if(last.equals(key)&&now-lastAt<(action.equals(SEARCH_ROSTER)?450:action.equals("Cerrar aviso")?900:1800))return waitFor("Esperando respuesta: "+action);
         if(!key.equals(candidate)||candidateControl==null||Math.hypot(c.x()-candidateControl.x(),c.y()-candidateControl.y())>Math.max(18,w*.035)||now-candidateAt>6500){
             candidate=key;candidateControl=c;candidateAt=now;note="Verificando: "+action;return null;
         }
@@ -200,7 +204,7 @@ final class LobbyPolicy {
         note=action;return new Move(action,c,0,0,90);
     }
     void completed(Move m,long now){
-        last=m.name()+" / "+(m.name().equals("Buscar partida")||m.name().equals("Aceptar partida")?m.name():m.control().label());lastAt=now;candidate="";
+        last=m.name()+" / "+(m.name().equals("Buscar partida")||m.name().equals("Aceptar partida")||m.name().equals("Cerrar aviso")?m.name():m.control().label());lastAt=now;candidate="";
         if(m.name().equals("Abrir "+mode.title)||m.name().equals("Elegir "+mode.title))
             {enteredRequestedMode=true;startAttempts=0;}
         if(m.name().equals("Abrir modos de juego")||m.name().equals("Abrir selector de modo")||m.name().equals("Volver al menú"))

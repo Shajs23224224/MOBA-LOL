@@ -35,51 +35,99 @@ final class LobbyVision {
         return ((color >> 16 & 255) + 2 * (color >> 8 & 255) + (color & 255)) / 4;
     }
 
-    // A light cross with four darker gaps. Reject multiple distinct candidates.
-    private static Control closeIcon(int[] pixels,int w,int h,int sw,int sh) {
-        int best=0,bx=0,by=0;
-        for(int y=Math.max(7,h/35);y<h*.45;y++) for(int x=w*3/5;x<w-7;x++) {
-            int i=y*w+x;
-            if(light(pixels[i])<165)continue;
-            for(int radius=3;radius<=6;radius++){
-                int score=255;
-                for(int k=2;k<=radius;k++){
-                    int row=k*w;
-                    int arms=Math.min(Math.min(light(pixels[i-row-k]),light(pixels[i-row+k])),
-                        Math.min(light(pixels[i+row-k]),light(pixels[i+row+k])));
-                    int gaps=Math.max(Math.max(light(pixels[i-row]),light(pixels[i+row])),
-                        Math.max(light(pixels[i-k]),light(pixels[i+k])));
-                    score=Math.min(score,arms-gaps);
-                }
-                if(score<62)continue;
-                if(best>0 && Math.hypot(x-bx,y-by)>7)return null;
-                if(score>best){best=score;bx=x;by=y;}
+    private record Cross(int x,int y,int radius,int score,boolean panel){}
+    private static int at(int[] px,int w,int h,int x,int y){
+        return x<0||x>=w||y<0||y>=h?-1:light(px[y*w+x]);
+    }
+    // Detect the contrast between the artwork and its dimmed surroundings.
+    // Either side of an upper/lower corner can carry the close control.
+    private static boolean cornerPanel(int[] px,int w,int h,int bx,int by,int sx,int sy){
+        int pad=Math.max(2,h/90),reach=h/8;
+        boolean horizontal=false,vertical=false;
+        for(int gap=-reach;gap<=reach;gap++){
+            int edgeY=by-sy*gap, edgeX=bx-sx*gap;
+            int yh=0,xh=0;
+            for(int n=1;n<=5;n++){
+                int x=bx+sx*n*w/16,y=by+sy*n*h/14;
+                int inside=at(px,w,h,x,edgeY+sy*pad),outside=at(px,w,h,x,edgeY-sy*pad);
+                if(inside>=0&&outside>=0&&inside-outside>=36)yh++;
+                inside=at(px,w,h,edgeX+sx*pad,y);outside=at(px,w,h,edgeX-sx*pad,y);
+                if(inside>=0&&outside>=0&&inside-outside>=36)xh++;
             }
+            horizontal|=yh>=4;vertical|=xh>=4;
+            if(horizontal&&vertical)return true;
         }
-        if(best==0)return null;
-        // For an image-only card, verify a bright panel edge on both sides
-        // of its upper-right corner against a dimmed background.
-        boolean top=false,right=false;
-        for(int gap=3;gap<=h/8;gap++){
-            int above=by-gap, outside=bx+gap;
-            if(above>=2){
-                int hits=0;
-                for(int n=1;n<=5;n++){
-                    int x=bx-n*w/16;
-                    if(light(pixels[(above+2)*w+x])-light(pixels[(above-2)*w+x])>=44)hits++;
-                }
-                if(hits>=4)top=true;
+        return false;
+    }
+    private static boolean bottomPanel(int[] px,int w,int h,int bx,int by){
+        // Some promotional cards put the X below the artwork, in the centre.
+        if(bx<w*.34||bx>w*.66||by<h*.60)return false;
+        int pad=Math.max(2,h/90);boolean bottom=false,left=false,right=false;
+        for(int gap=-h/12;gap<=h/6;gap++){
+            int y=by-gap,hit=0;
+            for(int n=-2;n<=2;n++){
+                int x=bx+n*w/14;
+                int in=at(px,w,h,x,y-pad),out=at(px,w,h,x,y+pad);
+                if(in>=0&&out>=0&&in-out>=36)hit++;
             }
-            if(outside+2<w){
-                int hits=0;
-                for(int n=1;n<=5;n++){
-                    int y=by+n*h/14;
-                    if(light(pixels[y*w+outside-2])-light(pixels[y*w+outside+2])>=44)hits++;
-                }
-                if(hits>=4)right=true;
-            }
+            bottom|=hit>=4;
         }
-        return new Control(top&&right?"HUD/PANEL_CLOSE_X":"HUD/CLOSE_X",bx*sw/w,by*sh/h);
+        if(!bottom)return false;
+        for(int offset=(int)(w*.12);offset<=w*.44;offset+=Math.max(1,w/100)){
+            int l=bx-offset,r=bx+offset,lh=0,rh=0;
+            for(int n=1;n<=5;n++){
+                int y=by-n*h/11;
+                int li=at(px,w,h,l+pad,y),lo=at(px,w,h,l-pad,y);
+                int ri=at(px,w,h,r-pad,y),ro=at(px,w,h,r+pad,y);
+                if(li>=0&&lo>=0&&li-lo>=36)lh++;
+                if(ri>=0&&ro>=0&&ri-ro>=36)rh++;
+            }
+            left|=lh>=4;right|=rh>=4;
+            if(left&&right)return true;
+        }
+        return false;
+    }
+    /** Pixel-measured X; rank verified panel corners above decorative crosses.
+     * A raw cross still requires text context and must not authorize blind taps. */
+    static Control closeIcon(int[] pixels,int w,int h,int sw,int sh) {
+        int minR=Math.max(3,h/90),maxR=Math.max(6,(int)(h*.048)),margin=minR+1;
+        ArrayList<Cross> candidates=new ArrayList<>();
+        for(int y=margin;y<h-margin;y++)for(int x=margin;x<w-margin;x++){
+            if(!(y<h*.48&&(x<w*.48||x>w*.52)||y>h*.58&&x>w*.25&&x<w*.75))continue;
+            int center=light(pixels[y*w+x]);boolean bright=center>=120;
+            int score=0,rr=0;
+            for(int radius=minR;radius<=Math.min(maxR,Math.min(Math.min(x,w-1-x),Math.min(y,h-1-y)));radius++){
+                int q=255;
+                for(int k=Math.max(2,radius/2);k<=radius;k++){
+                    int i=y*w+x,row=k*w;
+                    int a=light(pixels[i-row-k]),b=light(pixels[i-row+k]),c=light(pixels[i+row-k]),d=light(pixels[i+row+k]);
+                    int e=light(pixels[i-row]),f=light(pixels[i+row]),g=light(pixels[i-k]),j=light(pixels[i+k]);
+                    int arms=bright?Math.min(Math.min(a,b),Math.min(c,d)):Math.min(Math.min(255-a,255-b),Math.min(255-c,255-d));
+                    int gaps=bright?Math.max(Math.max(e,f),Math.max(g,j)):Math.max(Math.max(255-e,255-f),Math.max(255-g,255-j));
+                    q=Math.min(q,arms-gaps);if(q<46)break;
+                }
+                if(q>=46&&q>score){score=q;rr=radius;}
+            }
+            if(score==0)continue;
+            boolean duplicate=false;
+            for(int n=0;n<candidates.size();n++){
+                Cross old=candidates.get(n);
+                if(Math.hypot(x-old.x,y-old.y)<=Math.max(5,h/25)){
+                    if(score>old.score)candidates.set(n,new Cross(x,y,rr,score,false));
+                    duplicate=true;break;
+                }
+            }
+            if(!duplicate&&candidates.size()<32)candidates.add(new Cross(x,y,rr,score,false));
+        }
+        Cross best=null;int strong=0;
+        for(Cross c:candidates){
+            boolean panel=cornerPanel(pixels,w,h,c.x,c.y,c.x<w/2?1:-1,c.y<h/2?1:-1)
+                ||bottomPanel(pixels,w,h,c.x,c.y);
+            if(panel){strong++;if(best==null||!best.panel||c.score>best.score)best=new Cross(c.x,c.y,c.radius,c.score,true);}
+            else if(best==null||!best.panel&&c.score>best.score)best=c;
+        }
+        if(best==null||strong>1||strong==0&&candidates.size()!=1)return null;
+        return new Control(best.panel?"HUD/PANEL_CLOSE_X":"HUD/CLOSE_X",best.x*sw/w,best.y*sh/h);
     }
 
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){

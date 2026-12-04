@@ -17,8 +17,8 @@ android {
         applicationId 'org.aion.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 4701
-        versionName '0.47.1'
+        versionCode 4702
+        versionName '0.47.2'
         manifestPlaceholders = [aionAppLabel: signingStore == null ? 'AION TEST' : 'AION', aionServiceLabel: signingStore == null ? 'AION TEST · Control del cliente' : 'AION · Control del cliente']
     }
     if (signingStore != null) {

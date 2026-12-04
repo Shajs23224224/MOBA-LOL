@@ -451,7 +451,7 @@ public class AgentService extends AccessibilityService {
         MatchPolicy.Control close=LobbyPolicy.dismissControl(controls,width,displayHeight);
         if(close!=null){
             releaseStick();
-            if(now-lastCapture>1800){later(100);return;}
+            if(now-lastCapture>3500){later(100);return;}
             MatchPolicy.Move dismiss=lobby.dismiss(close,now,width);
             if(dismiss==null){report(lobby.status());later(180);return;}
             if(close.label().equals("SYSTEM_BACK")){
@@ -815,8 +815,11 @@ public class AgentService extends AccessibilityService {
         }
         // Always OCR the lobby, even when accessibility has a partial button label.
         // HUD false positives on hero portraits must not skip menu OCR.
-        boolean possibleNotice=LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null
-            || controls.stream().anyMatch(c->LobbyPolicy.noticeTitle(c.label()))
+        // Verified visual panel or accessible Close must not wait for whole-screen OCR.
+        if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null){
+            copy.recycle();decide(controls);return;
+        }
+        boolean possibleNotice=controls.stream().anyMatch(c->LobbyPolicy.noticeTitle(c.label())||c.label().equals("HUD/CLOSE_X")||c.label().equals("HUD/PANEL_CLOSE_X"))
             || SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
                 LobbyPolicy.noticeTitle(MatchPolicy.normalize(line.text())) || MatchPolicy.normalize(line.text()).matches("CERRAR (ANUNCIO|MENSAJE|AVISO)|CLOSE (AD|ANNOUNCEMENT)|DISMISS MESSAGE"));
         if(!possibleNotice && lobby.useBattleVision(controls)){

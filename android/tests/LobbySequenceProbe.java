@@ -44,6 +44,32 @@ final class LobbySequenceProbe {
             if(pixels[y*384+x]==0)pixels[y*384+x]=0xff707070;
         var card=LobbyVision.scan(pixels,384,173,W,H);
         check(LobbyPolicy.dismissControl(card,W,H)!=null,"image card with verified edges and X");
+        // Left-hand image panel, smaller close icon and multiple decorative X marks.
+        int[] leftPanel=new int[384*173];
+        for(int y=12;y<139;y++)for(int x=38;x<328;x++)leftPanel[y*384+x]=0xff707070;
+        for(int i=-4;i<=4;i++){leftPanel[(24+i)*384+48+i]=0xffe8e8e8;leftPanel[(24+i)*384+48-i]=0xffe8e8e8;}
+        for(int i=-3;i<=3;i++){leftPanel[(60+i)*384+345+i]=0xffeeeeee;leftPanel[(60+i)*384+345-i]=0xffeeeeee;}
+        var leftClose=LobbyPolicy.dismissControl(LobbyVision.scan(leftPanel,384,173,W,H),W,H);
+        check(leftClose!=null&&leftClose.x()<W*.20,"left corner and decorative cross");
+        int[] bottomPanel=new int[384*173];
+        for(int y=15;y<125;y++)for(int x=60;x<324;x++)bottomPanel[y*384+x]=0xff707070;
+        for(int i=-4;i<=4;i++){bottomPanel[(142+i)*384+192+i]=0xffeeeeee;bottomPanel[(142+i)*384+192-i]=0xffeeeeee;}
+        var bottomClose=LobbyPolicy.dismissControl(LobbyVision.scan(bottomPanel,384,173,W,H),W,H);
+        check(bottomClose!=null&&bottomClose.y()>H*.75,"bottom centre image modal");
+        var adTitle=list(c("¡Recompensa diaria especial!",768,100),c("X",200,142));
+        check(LobbyPolicy.dismissControl(adTitle,W,H)!=null,"expanded popup heading and left X");
+        check(LobbyPolicy.dismissControl(list(c("Cerrar",1100,500)),W,H)!=null,"literal close in menu");
+        check(LobbyPolicy.dismissControl(list(c("Elige un héroe",760,180),c("Cerrar",1100,500)),W,H)==null,"draft close is protected");
+        check(LobbyPolicy.dismissControl(list(c("Partida encontrada",760,180),c("Entrar",768,550),c("Cerrar",1100,500)),W,H)==null,"entry dialogue is protected");
+        check(LobbyPolicy.dismissControl(list(c("Aviso de actualización",760,100),c("Ahora no",768,540)),W,H)!=null,"notice skip");
+        // Dark close glyph on a bright ad background.
+        int[] darkPanel=new int[384*173];
+        for(int y=12;y<139;y++)for(int x=56;x<345;x++)darkPanel[y*384+x]=0xffd8d8d8;
+        for(int i=-4;i<=4;i++){darkPanel[(24+i)*384+335+i]=0xff202020;darkPanel[(24+i)*384+335-i]=0xff202020;}
+        check(LobbyPolicy.dismissControl(LobbyVision.scan(darkPanel,384,173,W,H),W,H)!=null,"dark X on bright popup");
+        var labels=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        check(labels.dismiss(c("X",1200,100),1000,W)==null,"first close observation");
+        check(labels.dismiss(new Control("HUD/PANEL_CLOSE_X",1204,102),1400,W)!=null,"close label changes without losing confirmation");
         var startOnly=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         step(startOnly,home,1000,"Abrir Clasificatoria");
         var partial=list(c("Comenzar el juego",1135,571),c("Inventario",60,80),c("Tienda",50,35));

@@ -51,3 +51,10 @@ assert "SystemClock.uptimeMillis()<visionRecoveryUntil" in source
 assert 'if(m.name().equals("Sondear HUD sin mapa"))feedback=Math.min(420,feedback);' in source
 assert "else if(sent&&stick&&Build.VERSION.SDK_INT>=30)" in source
 print("Fresh-frame recovery: stale age preserved, optional inference paused, fallback movement bounded")
+
+handle = section("private void handleFrame(", "private void readLobby(")
+assert 'if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null)' in handle
+assert handle.index('dismissControl') < handle.index('readLobby(copy,controls,session)')
+assert 'copy.recycle();decide(controls);return;' in handle
+assert 'now-lastCapture>3500' in decision
+print("Popup integration: confirmed close prioritised ahead of OCR and battle decision")

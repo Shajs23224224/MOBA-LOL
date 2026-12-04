@@ -191,6 +191,15 @@ final class HudVision {
                 int ax=attack[0]*source.getWidth()/384,ay=attack[1]*source.getHeight()/h;
                 if(heroSkills.stream().anyMatch(c->c.label().startsWith("HUD/DYRROTH_SLOT/")&&Math.hypot(c.x()-ax,c.y()-ay)<source.getWidth()*.04))attack=null;
             }
+            // Small or anti-aliased close icons can disappear at 384px.
+            if(MatchPolicy.get(out,"HUD/PANEL_CLOSE_X")==null&&bw>384
+                &&(player==null||stick==null||attack==null||MatchPolicy.get(out,"HUD/CLOSE_X")!=null)){
+                MatchPolicy.Control refined=LobbyVision.closeIcon(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+                if(refined!=null){
+                    out.removeIf(c->c.label().equals("HUD/CLOSE_X"));
+                    out.add(refined);
+                }
+            }
             // Retain independent observations even when control recognition fails.
             if(stick==null && attack==null && player==null)return null;
             out.addAll(entities);
