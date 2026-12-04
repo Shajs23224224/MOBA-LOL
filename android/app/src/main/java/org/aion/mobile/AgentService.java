@@ -921,6 +921,10 @@ public class AgentService extends AccessibilityService {
         if(!focused()){awaitClientFocus();return;}
         final int session=generation;
         Path path=new Path();path.moveTo(move.control().x(),move.control().y());
+        if(move.name().equals(LobbyPolicy.SEARCH_ROSTER)){
+            int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
+            path.lineTo(move.control().x(),move.control().y()+move.dy()*height);
+        }
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
         report(lobby.status());
         final long operation=watch("gesto menú",move.duration()+1200L);

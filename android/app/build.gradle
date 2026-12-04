@@ -12,8 +12,8 @@ android {
         applicationId 'org.aion.mobile'
         minSdk 26
         targetSdk 35
-        versionCode 4605
-        versionName '0.46.5'
+        versionCode 4606
+        versionName '0.46.6'
     }
     if (signingStore != null) {
         signingConfigs {

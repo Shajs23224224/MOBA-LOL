@@ -24,11 +24,14 @@ final class LobbyPolicy {
     private Control candidateControl;private long candidateAt,lastAt=-10000,queuedAt=-100000;
     private boolean played,finished,heroTapped,filterTapped,lockWasVisible,modeVerified,dyrrothConfirmed;
     private long heroAt;
+    private boolean enteredRequestedMode;
+    private int rosterSwipes;
+    static final String SEARCH_ROSTER="Buscar a Dyrroth en la lista";
     private enum Phase { HOME, ROOM, QUEUE, DRAFT, LOCKED, LOADING, MATCH, RESULTS }
     private Phase phase=Phase.HOME;
     LobbyPolicy(Mode mode,boolean repeat){this.mode=mode;this.repeat=repeat;}
     String status(){return mode.title+" · Dyrroth · "+note;}
-    private static final String[] START={"INICIAR PARTIDA","BUSCAR PARTIDA","START MATCH","FIND MATCH","START GAME","MATCH UP","MATCHUP","INICIAR","START","COMENZAR","COMENZAR JUEGO","COMENZAR A JUGAR","COMENZAR PARTIDA"};
+    private static final String[] START={"INICIAR PARTIDA","BUSCAR PARTIDA","START MATCH","FIND MATCH","START GAME","MATCH UP","MATCHUP","INICIAR","START","COMENZAR","COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZAR JUEG0","COMENZAR A JUGAR","COMENZAR PARTIDA"};
     private static final String[] ACCEPT_MATCH={"ACEPTAR PARTIDA","ACCEPT MATCH","MATCH FOUND ACCEPT","ACEPTAR ENCUENTRO"};
     private static final String[] FOUND={"PARTIDA ENCONTRADA","MATCH FOUND","ENCUENTRO ENCONTRADO","CONFIRMAR PARTIDA","CONFIRM MATCH","MATCH SUCCESSFUL","EMPAREJAMIENTO EXITOSO"};
     private static final String[] LOCK={"FIJAR CAMPEON","CONFIRMAR CAMPEON","LOCK IN","CONFIRM HERO","CONFIRMAR HEROE","FIJAR HEROE","BLOQUEAR HEROE","CONFIRMAR SELECCION","FIJAR"};
@@ -156,7 +159,7 @@ final class LobbyPolicy {
     private Move propose(String action,Control c,long now,int w){
         if(c==null)return waitFor("Botón no confirmado: "+action);
         String key=action+" / "+c.label();
-        if(last.equals(key)&&now-lastAt<1800)return waitFor("Esperando respuesta: "+action);
+        if(last.equals(key)&&now-lastAt<(action.equals(SEARCH_ROSTER)?450:1800))return waitFor("Esperando respuesta: "+action);
         if(!key.equals(candidate)||candidateControl==null||Math.hypot(c.x()-candidateControl.x(),c.y()-candidateControl.y())>Math.max(18,w*.035)||now-candidateAt>3500){
             candidate=key;candidateControl=c;candidateAt=now;note="Verificando: "+action;return null;
         }
@@ -165,6 +168,13 @@ final class LobbyPolicy {
     }
     void completed(Move m,long now){
         last=m.name()+" / "+m.control().label();lastAt=now;candidate="";
+        if(m.name().equals("Abrir "+mode.title)||m.name().equals("Elegir "+mode.title))
+            enteredRequestedMode=true;
+        if(m.name().equals("Abrir modos de juego")||m.name().equals("Abrir selector de modo")||m.name().equals("Volver al menú"))
+            enteredRequestedMode=false;
+        if(m.name().equals(SEARCH_ROSTER))rosterSwipes++;
+        if(m.name().equals("Aceptar partida")||m.name().equals("Buscar partida")||m.name().equals("Volver al menú"))
+            rosterSwipes=0;
         if(m.name().equals("Buscar partida")||m.name().equals("Repetir modo confirmado")){
             phase=Phase.QUEUE;queuedAt=now;modeVerified=true;finished=played=false;heroTapped=filterTapped=dyrrothConfirmed=false;
         }
@@ -267,7 +277,16 @@ final class LobbyPolicy {
                 Control filter=unique(c,w,h,"COMBATIENTE","COMBATIENTES","LUCHADOR","FIGHTER","FIGHTERS");
                 if(filter!=null)return propose("Filtrar combatientes",filter,now,w);
             }
-            return waitFor("Dyrroth no visible o no disponible · no se elige otro héroe");
+            if(isDraft && (lock!=null || has(c,DRAFT)) && rosterSwipes<12){
+                // Swiping upward reveals lower rows. Reverse to cover earlier rows
+                // if the list was already scrolled when the draft opened.
+                boolean lowerRows=rosterSwipes<6;
+                Control origin=new Control("HERO_LIST",Math.round(w*.84f),Math.round(h*(lowerRows?.69f:.31f)));
+                Move confirmed=propose(SEARCH_ROSTER,origin,now,w);
+                if(confirmed!=null)return new Move(SEARCH_ROSTER,origin,0,lowerRows?-.38f:.38f,420);
+                return null;
+            }
+            return waitFor("Esperando a Dyrroth en la lista de héroes");
         }
         if(isSelector){
             phase=Phase.HOME;queuedAt=-100000;
@@ -282,6 +301,20 @@ final class LobbyPolicy {
         int modes=0;Mode visible=null;for(Mode m:Mode.values())if(has(c,m.labels)||room&&m==Mode.RANKED&&words(c,"CLASIFICATORIA FLEXIBLE")){modes++;visible=m;}
         Control desired=unique(c,w,h,mode.labels),start=unique(c,w,h,START);
         Control switcher=unique(c,w,h,MODE_MENU);
+        Control roomStart=region(c,w,h,.10,.98,.57,.96,"COMENZAR JUEGO","COMENZAR EL JUEGO",
+            "COMENZAR PARTIDA","COMENZAR JUEG0","COMENZAR A JUGAR","INICIAR PARTIDA","START GAME","START MATCH");
+        if(roomStart==null){
+            Control verb=region(c,w,h,.10,.98,.57,.96,"COMENZAR");
+            Control game=region(c,w,h,.10,.98,.57,.96,"JUEGO","JUEG0");
+            if(verb!=null && game!=null && Math.abs(verb.x()-game.x())<=w*.10
+                    && Math.abs(verb.y()-game.y())<=h*.055)
+                roomStart=new Control("COMENZAR JUEGO",(verb.x()+game.x())/2,(verb.y()+game.y())/2);
+        }
+        boolean expectedRoom=modes==1&&visible==mode || modes==0&&enteredRequestedMode;
+        if(roomStart!=null && expectedRoom){
+            phase=Phase.ROOM;
+            return propose("Buscar partida",roomStart,now,w);
+        }
         if(isHome){
             Control tile=region(c,w,h,.76,.99,.80,.99,mode.labels);
             if(tile!=null)return propose("Abrir "+mode.title,tile,now,w);

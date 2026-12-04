@@ -44,6 +44,22 @@ final class LobbySequenceProbe {
             if(pixels[y*384+x]==0)pixels[y*384+x]=0xff707070;
         var card=LobbyVision.scan(pixels,384,173,W,H);
         check(LobbyPolicy.dismissControl(card,W,H)!=null,"image card with verified edges and X");
+        var startOnly=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        step(startOnly,home,1000,"Abrir Clasificatoria");
+        var partial=list(c("Comenzar el juego",1135,571),c("Inventario",60,80),c("Tienda",50,35));
+        step(startOnly,partial,3000,"Buscar partida");
+        var splitStart=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        step(splitStart,home,1000,"Abrir Clasificatoria");
+        step(splitStart,list(c("Comenzar",1090,571),c("Jueg0",1170,571)),3000,"Buscar partida");
+        var draftSearch=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        var hidden=list(c("Elige un héroe",768,292),c("Apariencias",1406,28),c("Fijar",1340,655));
+        for(int page=0;page<12;page++){
+            Move swipe=step(draftSearch,hidden,2000+page*2500,LobbyPolicy.SEARCH_ROSTER);
+            check(page<6?swipe.dy()<0:swipe.dy()>0,"roster direction");
+        }
+        wait(draftSearch,hidden,34000,"bounded scroll");
+        var revealed=new ArrayList<>(hidden);revealed.add(c("Dyrroth",1280,340));
+        step(draftSearch,revealed,36000,"Seleccionar Dyrroth");
         var accept=list(c("26",769,300),c("9 / 10",771,344),c("Entrar",768,606),gold(766,603),c("Una vez en la batalla, no puedes descargar recursos adicionales",760,665));
         step(p,accept,6000,"Aceptar partida");
         var draft=list(c("Tiempo 00:30",164,42),c("Elige un héroe",768,292),c("Apariencias",1406,28),c("Dyrroth",1284,343),c("Fijar",1340,655),new Control("HUD/DYRROTH_PORTRAIT",1282,278));
