@@ -9,7 +9,9 @@ badge = section("private void showBadge()", "static boolean running()")
 assert 'view.setText("Detener AION")' in badge
 assert 'motionTrace.summary()' not in badge
 report = section("private void report(", "private String assessment()")
-assert 'badge.setText("Detener AION")' in report
+assert 'badge.setText("Detener AION · "+detail)' in report
+assert 'TouchGeometry.lobbyAllowed' in source and 'TouchGeometry.compatible' in source
+assert 'gestureBackend.directSwipe()' in source
 menu = section("private void actLobby(", "private void failedLobbyGesture(")
 assert 'watch("gesto menú"' in menu
 assert 'lobby.completed(move,SystemClock.uptimeMillis())' in menu
