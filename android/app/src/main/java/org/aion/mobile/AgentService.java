@@ -460,7 +460,7 @@ public class AgentService extends AccessibilityService {
             }else actLobby(dismiss);
             return;
         }
-        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN")!=null){
+        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null){
             releaseStick();clearPrefetch();
             if(now-lastCapture>2000){later(80);return;}
             MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
@@ -826,6 +826,13 @@ public class AgentService extends AccessibilityService {
         // HUD false positives on hero portraits must not skip menu OCR.
         // Verified visual panel or accessible Close must not wait for whole-screen OCR.
         if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null){
+            copy.recycle();decide(controls);return;
+        }
+        if(MatchPolicy.get(controls,"HUD/ROOM_SCREEN")!=null){
+            if(lobby.needsRoomHeader(controls,frameWidth,frameHeight)){
+                if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                readRoomHeader(copy,controls,session);return;
+            }
             copy.recycle();decide(controls);return;
         }
         // The complete calibrated selector is independent of missing OCR text.

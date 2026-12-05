@@ -259,12 +259,32 @@ final class LobbyVision {
         return found>=3;
     }
 
+    // Current five-player room, independent of OCR. A visible gold
+    // button must occupy the exact lower-left-centre slot, never Facebook.
+    static List<Control> fixedRoomControls(int[] px,int w,int h,int sw,int sh){
+        if(!roomCards(px,w,h)||palette(px,w,h,.82,.94,.29,.58,false)<.80
+            ||palette(px,w,h,.12,.62,.03,.13,false)<.72)return List.of();
+        List<Control> out=new ArrayList<>();
+        out.add(new Control("HUD/ROOM_SCREEN",sw*2/5,sh/3));
+        out.add(new Control("HUD/ROOM_CARDS",sw*2/5,sh/3));
+        int count=0,total=0;
+        for(int y=(int)(h*.80);y<h*.86;y++)
+            for(int x=(int)(w*.315);x<w*.435;x++){if(gold(px[y*w+x]))count++;total++;}
+        if(total>0&&count>=total*.73){
+            int x=Math.round(sw*578f/1536),y=Math.round(sh*575f/691);
+            out.add(new Control("HUD/PROFILE_START",x,y,Math.round(sw*230f/1536)));
+            out.add(new Control("HUD/LOBBY_GOLD",x,y,Math.round(sw*230f/1536)));
+        }
+        return out;
+    }
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
         List<Control> entry=fixedEntryControls(px,w,h,sw,sh);
         if(!entry.isEmpty())return entry;
         List<Control> fixed=fixedModeCards(px,w,h,sw,sh);
         if(!fixed.isEmpty())return fixed;
+        List<Control> room=fixedRoomControls(px,w,h,sw,sh);
+        if(!room.isEmpty())return room;
         Control close=closeIcon(px,w,h,sw,sh);
         if(close!=null)out.add(close);
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));

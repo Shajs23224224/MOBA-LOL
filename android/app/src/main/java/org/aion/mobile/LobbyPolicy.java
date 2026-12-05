@@ -88,12 +88,12 @@ final class LobbyPolicy {
             "CERRAR POPUP","CLOSE AD","CLOSE ANNOUNCEMENT","CLOSE POPUP","DISMISS MESSAGE");
         if(explicit!=null)return explicit;
         boolean notice=controls.stream().anyMatch(c->noticeTitle(c.label())&&c.y()>0&&c.y()<height*.72);
-        boolean protectedScreen=liveHud(controls)||draft(controls)||acceptance(controls)||result(controls)
+        boolean protectedScreen=has(controls,"HUD/ROOM_SCREEN")||liveHud(controls)||draft(controls)||acceptance(controls)||result(controls)
             ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
         Control confirmed=unique(controls,width,height,"HUD/MODAL_CLOSE_X");
         // Two scale-independent observations of a cross AND rectangular panel
         // can override spurious gameplay detections, never genuine flow dialogs.
-        boolean essential=draft(controls)||acceptance(controls)||result(controls)
+        boolean essential=has(controls,"HUD/ROOM_SCREEN")||draft(controls)||acceptance(controls)||result(controls)
             ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
         if(confirmed!=null&&(!essential||notice))return confirmed;
         Control panel=unique(controls,width,height,"HUD/PANEL_CLOSE_X");
@@ -161,7 +161,7 @@ final class LobbyPolicy {
         return modes>=2||modes>=1&&words(c,"CARA A CARA","VISION GENERAL DEL CAMPO","TUTORIAL");
     }
     static boolean strongMenu(List<Control> c){
-        return has(c,"HUD/PROFILE_CLOSE")||has(c,"HUD/ROOM_CARDS")&&has(c,"HUD/LOBBY_GOLD")||selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
+        return has(c,"HUD/PROFILE_CLOSE","HUD/ROOM_SCREEN")||has(c,"HUD/ROOM_CARDS")&&has(c,"HUD/LOBBY_GOLD")||selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
             ||has(c,"COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZARJUEGO","COMENZAR JUEG0","COMENZAR PARTIDA","START GAME")
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
@@ -271,6 +271,10 @@ final class LobbyPolicy {
     Control entryControl(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)
             ||dismissControl(c,w,h)!=null||!(awaitingEntry(now)||acceptance(c)))return null;
+        if(has(c,"HUD/ROOM_SCREEN")){
+            if(!acceptance(c))return null;
+            return region(c,w,h,.30,.70,.20,.96,ENTRY);
+        }
         return region(c,w,h,.12,.88,.20,.98,ENTRY);
     }
     private static Control startButton(List<Control> c,int w,int h){
@@ -301,11 +305,13 @@ final class LobbyPolicy {
         if(mode==Mode.MANUAL||!has(c,"HUD/ROOM_CARDS")||gold(c,w,h,.25,.54,.73,.93)==null
             ||dismissControl(c,w,h)!=null||queueVisible(c)||acceptance(c)||draft(c)||loading(c)||result(c))return false;
         for(Mode m:Mode.values())if(modeHeader(c,m,h))return false;
-        return true;
+        return !has(c,"HUD/ROOM_SCREEN")||!enteredRequestedMode;
     }
     private Control roomStart(List<Control> c,int w,int h){
         if(selector(c)||!expectedRoom(c,h)||queueVisible(c)||acceptance(c)||draft(c)||loading(c)||result(c)
             ||has(c,BAN)||dismissControl(c,w,h)!=null)return null;
+        if(has(c,"HUD/ROOM_SCREEN"))
+            return region(c,w,h,.30,.45,.78,.89,"HUD/PROFILE_START");
         Control explicit=startButton(c,w,h);
         if(explicit!=null)return explicit;
         // Actual room header + independent room layout + actual measured gold button.
@@ -323,7 +329,7 @@ final class LobbyPolicy {
     }
     private boolean expectedRoom(List<Control> c,int h){
         int visible=0;boolean desired=false;
-        for(Mode m:Mode.values())if(modeVisible(c,m,h)){visible++;desired|=m==mode;}
+        for(Mode m:Mode.values())if(has(c,"HUD/ROOM_SCREEN")?modeHeader(c,m,h):modeVisible(c,m,h)){visible++;desired|=m==mode;}
         return visible==1&&desired||visible==0&&enteredRequestedMode;
     }
     private static boolean queueVisible(List<Control> c){
@@ -354,7 +360,7 @@ final class LobbyPolicy {
             ||phase!=Phase.QUEUE&&roomStart(c,w,h)!=null;
     }
     boolean refineEntry(List<Control> c,long now,int w,int h){
-        return awaitingEntry(now)&&!retryStart(c,now,w,h)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
+        return !has(c,"HUD/ROOM_SCREEN")&&awaitingEntry(now)&&!retryStart(c,now,w,h)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
             &&dismissControl(c,w,h)==null&&entryControl(c,now,w,h)==null
             &&unique(c,w,h,ACCEPT_MATCH)==null;
     }
@@ -384,6 +390,22 @@ final class LobbyPolicy {
             if(last.equals("Aceptar partida / Aceptar partida")&&now-lastAt<900)return waitFor("Verificando entrada");
             note="Entrar · confirmación visual";
             return new Move("Aceptar partida",enter,0,0,90);
+        }
+        // The verified current room is an exclusive state: no generic OCR
+        // actions, no social buttons, and no fallback to stale queue text.
+        if(has(c,"HUD/ROOM_SCREEN")){
+            if(dismissControl(c,w,h)!=null)return waitFor("Aviso sobre sala");
+            Control entry=entryControl(c,now,w,h);
+            if(entry!=null)return propose("Aceptar partida",entry,now,w);
+            if(acceptance(c)||draft(c)||loading(c)||result(c)||has(c,BAN))return waitFor("Esperando transición de sala");
+            if(queueVisible(c))return waitFor("Emparejando · buscando Entrar");
+            if(finished&&!repeat)return waitFor("Partida terminada · repetición desactivada");
+            Control start=roomStart(c,w,h);
+            if(start==null)return waitFor(expectedRoom(c,h)?"Esperando Comenzar Juego activo":"Verificando modo de sala");
+            if(phase==Phase.QUEUE&&now-queuedAt<300000&&!retryStart(c,now,w,h))
+                return waitFor("Emparejando · buscando Entrar");
+            phase=Phase.ROOM;played=finished=false;
+            return propose("Buscar partida",start,now,w);
         }
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);

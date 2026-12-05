@@ -1,4 +1,4 @@
-# AION — perfil fijo del Galaxy A21s (0.47.8)
+# AION — perfil fijo del Galaxy A21s (0.47.9)
 
 Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
 con origen en la esquina superior izquierda; se escalan para la resolución de
@@ -33,3 +33,8 @@ observados en el juego, no sólo de los callbacks de Android.
 
 - Entrar: (768, 604), centro inferior. La pantalla se valida mediante los dos bordes diagonales de la V central y su contexto azul; sólo pulsar si el botón dorado está activo.
 - Acción inmediata sin OCR ni segunda espera; reobservar, reintentar sólo si aún está activo, y esperar a los jugadores si desapareció. Mantener prioridad del cierre de avisos y no tocar en modo manual.
+
+## Sala de partida (0.47.9)
+
+- Comenzar Juego: (578, 575), centro fijo del botón dorado. Se valida la sala mediante tarjetas de invitación y fondo azul, el modo solicitado y el botón activo.
+- Ignorar botones sociales, Facebook y texto OCR fuera del botón. Si desaparece, esperar al emparejamiento. Conservar la detección prioritaria de Entrar.

@@ -175,7 +175,7 @@ final class HudVision {
             MatchPolicy.Control popup=LobbyVision.fixedPopup(v.rgb,v.w,v.h,source.getWidth(),source.getHeight());
             if(popup!=null){out.add(popup);return null;}
             out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,source.getWidth(),source.getHeight()));
-            if(MatchPolicy.get(out,"HUD/PROFILE_RANKED","HUD/ENTRY_SCREEN")!=null)return null;
+            if(MatchPolicy.get(out,"HUD/PROFILE_RANKED","HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null)return null;
             // Verified room geometry is enough to route this frame to menu OCR.
             // Do not run enemy, minimap or combat-ring scans on a room screen.
             if(MatchPolicy.get(out,"HUD/ROOM_CARDS")!=null&&out.stream().anyMatch(c->c.label().equals("HUD/LOBBY_GOLD")
@@ -191,6 +191,8 @@ final class HudVision {
             if(!entryCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(entryCards);if(battle!=source)battle.recycle();return null;}
             List<MatchPolicy.Control> modeCards=LobbyVision.fixedModeCards(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             if(!modeCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(modeCards);if(battle!=source)battle.recycle();return null;}
+            List<MatchPolicy.Control> roomCards=LobbyVision.fixedRoomControls(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            if(!roomCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(roomCards);if(battle!=source)battle.recycle();return null;}
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             MatchPolicy.Control hero=MatchPolicy.get(entities,"PLAYER");
             List<MatchPolicy.Control> hazards=ThreatVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),hero,entities);

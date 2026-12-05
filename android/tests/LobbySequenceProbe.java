@@ -159,6 +159,23 @@ final class LobbySequenceProbe {
         for(int y=136;y<151;y++)for(int x=116;x<175;x++)roomPixels[y*rw+x]=0xffffd635;
         var observedRoom=LobbyVision.scan(roomPixels,rw,rh,W,H);
         check(get(observedRoom,"HUD/ROOM_CARDS")!=null&&get(observedRoom,"HUD/LOBBY_GOLD")!=null,"independent visual room and measured start");
+        check(get(observedRoom,"HUD/ROOM_SCREEN")!=null&&get(observedRoom,"HUD/PROFILE_START")!=null,"fixed room active");
+        var fb=new ArrayList<>(observedRoom);fb.add(c("Clasificatoria",320,35));
+        fb.add(c("Comenzar Juego",1392,572));fb.add(c("Entrar",758,640));
+        fb.add(c("Vincular Facebook",1392,572));
+        var safeRoom=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        Move safeStart=step(safeRoom,fb,1000,"Buscar partida");
+        check(safeStart.control().label().equals("HUD/PROFILE_START")&&safeStart.control().x()==578&&Math.abs(safeStart.control().y()-575)<2,"ignore misleading OCR/social button");
+        check(safeRoom.entryControl(fb,2000,W,H)==null,"stale queue cannot authorize unrelated Enter in room");
+        wait(safeRoom,fb,2500,"no immediate repeat");
+        var disabled=new ArrayList<>(fb);disabled.removeIf(v->v.label().equals("HUD/PROFILE_START")||v.label().equals("HUD/LOBBY_GOLD"));
+        wait(safeRoom,disabled,9000,"button disabled, no Facebook tap");
+        var wrongRoomFb=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        wait(wrongRoomFb,fb,1000,"known wrong room no arbitrary tap");
+        var selectedRank=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        step(selectedRank,home,1000,"Abrir Clasificatoria");
+        check(!selectedRank.needsRoomHeader(observedRoom,W,H),"known selected mode skips OCR");
+        step(selectedRank,observedRoom,3500,"Buscar partida");
         var realRoom=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         check(realRoom.needsRoomHeader(observedRoom,W,H),"missing header recovered by targeted OCR");
         observedRoom.add(c("Clasificatoria",322,35));observedRoom.add(c("No hay amigos en linea",1250,125));
@@ -257,6 +274,16 @@ final class LobbySequenceProbe {
         var q=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         step(q,list(c("Clasificatoria Flexible",1170,32),gold(576,571)),1000,"Buscar partida");
         step(q,list(c("Una vez en la batalla, no puedes descargar recursos adicionales",760,665),gold(766,603)),3500,"Aceptar partida");
+        for(int i=0;i<args.length;i++){
+            var img=javax.imageio.ImageIO.read(new java.io.File(args[i]));
+            for(int size:new int[]{384,768,1024}){
+                var scaled=new java.awt.image.BufferedImage(size,Math.round((float)size*img.getHeight()/img.getWidth()),java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var g=scaled.createGraphics();g.drawImage(img,0,0,scaled.getWidth(),scaled.getHeight(),null);g.dispose();
+                var r=LobbyVision.fixedRoomControls(scaled.getRGB(0,0,scaled.getWidth(),scaled.getHeight(),null,0,scaled.getWidth()),scaled.getWidth(),scaled.getHeight(),img.getWidth(),img.getHeight());
+                check((get(r,"HUD/PROFILE_START")!=null)==(i<2),"real screen room recognition at "+size+" "+args[i]);
+                System.out.println(args[i]+" "+size+" "+r);
+            }
+        }
         System.out.println("Actual UI sequence: home, mode, Comenzar Juego, Entrar, portrait, Fijar, locked, loading, combat, two results, repeat; gold fallback and mode safety OK");
         if(args.length>0){
             for(String arg:args){
