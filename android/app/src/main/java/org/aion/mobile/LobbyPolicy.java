@@ -151,7 +151,7 @@ final class LobbyPolicy {
             ||words(c,"APARIENCIAS","SKINS")&&(has(c,"DYRROTH","HEROE","HERO")||words(c,"TIEMPO","TIME","CONFIGURACION DE BATALLA"));
     }
     private static boolean acceptance(List<Control> c){
-        return has(c,FOUND)||has(c,ACCEPT_MATCH)||words(c,"VEZ EN LA BATALLA","DESCARGAR RECURSOS ADICIONALES","DESCARGAS CONTINUAR")
+        return has(c,"HUD/ENTRY_SCREEN")||has(c,FOUND)||has(c,ACCEPT_MATCH)||words(c,"VEZ EN LA BATALLA","DESCARGAR RECURSOS ADICIONALES","DESCARGAS CONTINUAR")
             ||c.stream().anyMatch(x->x.label().matches("^[0-9]{1,2}\\s*/\\s*10$"));
     }
     static boolean selector(List<Control> c){
@@ -350,7 +350,7 @@ final class LobbyPolicy {
     boolean fixedModeReady(List<Control> c,int w,int h){return fixedModeCard(c,w,h)!=null;}
     boolean priorityMenu(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)||dismissControl(c,w,h)!=null)return false;
-        return fixedModeReady(c,w,h)||entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
+        return has(c,"HUD/ENTRY_SCREEN")||fixedModeReady(c,w,h)||entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
             ||phase!=Phase.QUEUE&&roomStart(c,w,h)!=null;
     }
     boolean refineEntry(List<Control> c,long now,int w,int h){
@@ -377,6 +377,14 @@ final class LobbyPolicy {
     }
     Move plan(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
+        if(has(c,"HUD/ENTRY_SCREEN")){
+            if(dismissControl(c,w,h)!=null)return waitFor("Aviso sobre confirmación");
+            Control enter=unique(c,w,h,"HUD/PROFILE_ENTRY");
+            if(enter==null)return waitFor("Entrada confirmada · esperando jugadores");
+            if(last.equals("Aceptar partida / Aceptar partida")&&now-lastAt<900)return waitFor("Verificando entrada");
+            note="Entrar · confirmación visual";
+            return new Move("Aceptar partida",enter,0,0,90);
+        }
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);
         boolean room=has(c,START)||roomEvidence(c)||words(c,"CLASIFICATORIA FLEXIBLE","JUEGA 2 PARTIDA");

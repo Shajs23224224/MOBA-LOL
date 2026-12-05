@@ -36,6 +36,36 @@ final class LobbySequenceProbe {
         check(modal.dismiss(profileClose,1000,W)!=null,"immediate close with independent visual evidence");
         Arrays.fill(promo,0xff788468);
         check(LobbyVision.fixedPopup(promo,pw,ph,1536,691)==null,"no fixed X on battlefield");
+        // Match confirmation may contain a tutorial hand covering the word
+        // Entrar. The V-shaped screen and enabled gold button suffice.
+        int ew=768,eh=346;int[] entryPixels=new int[ew*eh];
+        Arrays.fill(entryPixels,0xff3592f0);
+        for(int sy=220;sy<=460;sy+=60){
+            int yy=Math.round(eh*sy/691f),half=120-(sy-220)/3;
+            for(int x:new int[]{Math.round(ew*(770-half)/1536f),Math.round(ew*(770+half)/1536f)})
+                for(int i=-2;i<=2;i++)entryPixels[yy*ew+x+i]=0xff104078;
+        }
+        for(int y=(int)(eh*.85);y<eh*.90;y++)for(int x=(int)(ew*.43);x<ew*.57;x++)entryPixels[y*ew+x]=0xffffda35;
+        var profileEntry=LobbyVision.fixedEntryControls(entryPixels,ew,eh,1536,691);
+        check(profileEntry.size()==2,"recognize V + enabled gold button");
+        var ep=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        check(ep.priorityMenu(profileEntry,1000,1536,691),"entry visual bypasses OCR");
+        check(!ep.gameplay(profileEntry)&&!ep.useBattleVision(profileEntry),"entry not combat");
+        Move instant=ep.plan(profileEntry,1000,1536,691);
+        check(instant!=null&&instant.name().equals("Aceptar partida")&&instant.control().x()==768&&instant.control().y()==604,"immediate calibrated Entrar");
+        ep.completed(instant,1100);
+        check(ep.plan(profileEntry,1500,1536,691)==null,"don't spam entry");
+        check(ep.plan(profileEntry,2100,1536,691)!=null,"retry still enabled on fresh frame");
+        var popupEntry=new ArrayList<>(profileEntry);popupEntry.add(profileClose);
+        check(ep.plan(popupEntry,2200,1536,691)==null,"advertisement has priority");
+        check(new LobbyPolicy(LobbyPolicy.Mode.MANUAL,true).plan(profileEntry,1000,1536,691)==null,"manual mode no entry tap");
+        for(int y=(int)(eh*.85);y<eh*.90;y++)for(int x=(int)(ew*.43);x<ew*.57;x++)entryPixels[y*ew+x]=0xff718899;
+        var acceptedEntry=LobbyVision.fixedEntryControls(entryPixels,ew,eh,1536,691);
+        check(acceptedEntry.size()==1&&ep.plan(acceptedEntry,2500,1536,691)==null,"wait after button disappears");
+        check(!ep.gameplay(acceptedEntry),"accepted countdown is not combat");
+        Arrays.fill(entryPixels,0xff3592f0);
+        for(int y=(int)(eh*.85);y<eh*.90;y++)for(int x=(int)(ew*.43);x<ew*.57;x++)entryPixels[y*ew+x]=0xffffda35;
+        check(LobbyVision.fixedEntryControls(entryPixels,ew,eh,1536,691).isEmpty(),"generic gold button is not Entrar");
         var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var home=list(c("Tienda",100,225),c("Preparación",395,649),c("Inventario",925,649),c("Modo",1105,658),c("Clasificatoria",1360,638),gold(1364,633));
         var a=step(p,home,1000,"Abrir Clasificatoria");check(a.control().x()>1200,"mode tile, not selector");

@@ -44,6 +44,44 @@ final class LobbyVision {
             new Control("HUD/PROFILE_RANKED",Math.round(sw*1018f/1536),Math.round(sh*461f/691),100),
             new Control("HUD/PROFILE_CLASSIC",Math.round(sw*990f/1536),Math.round(sh*652f/691),100));
     }
+    // Match-found screen: a narrow cyan V converges above the central
+    // button. Five cross sections must follow the two dark diagonal borders.
+    // This stays valid as the countdown and portraits change.
+    static boolean fixedEntryScreen(int[] px,int w,int h){
+        if(w<200||h<90||px.length!=w*h)return false;
+        if(palette(px,w,h,.37,.43,.35,.52,false)<.75
+            ||palette(px,w,h,.57,.63,.35,.52,false)<.75
+            ||palette(px,w,h,.44,.46,.33,.43,false)<.65
+            ||palette(px,w,h,.54,.56,.33,.43,false)<.65)return false;
+        int left=0,right=0;
+        for(int sy=220;sy<=460;sy+=60){
+            int y=Math.round(h*sy/691f),half=120-(sy-220)/3;
+            if(entryEdge(px,w,y,Math.round(w*(770-half)/1536f),false))left++;
+            if(entryEdge(px,w,y,Math.round(w*(770+half)/1536f),true))right++;
+        }
+        return left>=4&&right>=4;
+    }
+    private static boolean entryEdge(int[] px,int w,int y,int cx,boolean right){
+        int reach=Math.max(3,Math.round(w*.012f));
+        for(int x=Math.max(0,cx-reach);x<=Math.min(w-1,cx+reach);x++){
+            int p=px[y*w+x],r=p>>16&255,g=p>>8&255,b=p&255;
+            if(r<90&&g<(right?155:115)&&b<200&&b>g+18)return true;
+        }
+        return false;
+    }
+    static List<Control> fixedEntryControls(int[] px,int w,int h,int sw,int sh){
+        if(!fixedEntryScreen(px,w,h))return List.of();
+        List<Control> out=new ArrayList<>();
+        out.add(new Control("HUD/ENTRY_SCREEN",sw/2,sh/2));
+        // Bright gold button still present; don't tap the same place once
+        // acceptance hides/disables the button and the other players confirm.
+        int goldCount=0,total=0;
+        for(int y=(int)(h*.85);y<h*.90;y++)
+            for(int x=(int)(w*.43);x<w*.57;x++){if(gold(px[y*w+x]))goldCount++;total++;}
+        if(total>0&&goldCount>=total*.76)
+            out.add(new Control("HUD/PROFILE_ENTRY",Math.round(sw*768f/1536),Math.round(sh*604f/691),100));
+        return out;
+    }
     private static double palette(int[] px,int w,int h,double l,double r,double t,double b,boolean warm){
         int hit=0,total=0;
         for(int y=(int)(h*t);y<(int)(h*b);y++)for(int x=(int)(w*l);x<(int)(w*r);x++){
@@ -223,6 +261,8 @@ final class LobbyVision {
 
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
+        List<Control> entry=fixedEntryControls(px,w,h,sw,sh);
+        if(!entry.isEmpty())return entry;
         List<Control> fixed=fixedModeCards(px,w,h,sw,sh);
         if(!fixed.isEmpty())return fixed;
         Control close=closeIcon(px,w,h,sw,sh);

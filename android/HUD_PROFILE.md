@@ -1,4 +1,4 @@
-# AION — perfil fijo del Galaxy A21s (0.47.7)
+# AION — perfil fijo del Galaxy A21s (0.47.8)
 
 Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
 con origen en la esquina superior izquierda; se escalan para la resolución de
@@ -28,3 +28,8 @@ observados en el juego, no sólo de los callbacks de Android.
 - Clasificatoria: (1018, 461). Clásica: (990, 652).
 - Reconocer primero Coliseo azul, tarjeta dorada central, Clásica azul inferior y la barra lateral oscura. Seleccionar únicamente el modo configurado tras dos observaciones.
 - Conservar prioridad del cierre de anuncios. Si la sala aparece, pulsar Comenzar Juego; no repetir la selección fuera del selector.
+
+## Confirmación de partida (0.47.8)
+
+- Entrar: (768, 604), centro inferior. La pantalla se valida mediante los dos bordes diagonales de la V central y su contexto azul; sólo pulsar si el botón dorado está activo.
+- Acción inmediata sin OCR ni segunda espera; reobservar, reintentar sólo si aún está activo, y esperar a los jugadores si desapareció. Mantener prioridad del cierre de avisos y no tocar en modo manual.

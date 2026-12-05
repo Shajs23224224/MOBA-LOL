@@ -460,6 +460,13 @@ public class AgentService extends AccessibilityService {
             }else actLobby(dismiss);
             return;
         }
+        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN")!=null){
+            releaseStick();clearPrefetch();
+            if(now-lastCapture>2000){later(80);return;}
+            MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
+            if(entry!=null){actLobby(entry);return;}
+            report(lobby.status());later(120);return;
+        }
         boolean priorityMenu=lobby.priorityMenu(controls,now,width,displayHeight);
         boolean gameplay=!priorityMenu&&lobby.gameplay(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&!MotorIntent.freshForMovement(now-lastCapture)){
@@ -822,7 +829,7 @@ public class AgentService extends AccessibilityService {
             copy.recycle();decide(controls);return;
         }
         // The complete calibrated selector is independent of missing OCR text.
-        if(lobby.fixedModeReady(controls,frameWidth,frameHeight)){
+        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN")!=null||lobby.fixedModeReady(controls,frameWidth,frameHeight)){
             copy.recycle();decide(controls);return;
         }
         boolean cachedNotice=SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
