@@ -450,7 +450,7 @@ public class AgentService extends AccessibilityService {
         int displayHeight=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
         MatchPolicy.Control close=LobbyPolicy.dismissControl(controls,width,displayHeight);
         if(close!=null){
-            releaseStick();
+            releaseStick();clearPrefetch();
             if(now-lastCapture>3500){later(100);return;}
             MatchPolicy.Move dismiss=lobby.dismiss(close,now,width);
             if(dismiss==null){report(lobby.status());later(180);return;}
@@ -820,9 +820,9 @@ public class AgentService extends AccessibilityService {
         if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null){
             copy.recycle();decide(controls);return;
         }
-        boolean possibleNotice=controls.stream().anyMatch(c->LobbyPolicy.noticeTitle(c.label())||c.label().equals("HUD/CLOSE_X")||c.label().equals("HUD/PANEL_CLOSE_X"))
-            || SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
+        boolean cachedNotice=SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
                 LobbyPolicy.noticeTitle(MatchPolicy.normalize(line.text())) || MatchPolicy.normalize(line.text()).matches("CERRAR (ANUNCIO|MENSAJE|AVISO)|CLOSE (AD|ANNOUNCEMENT)|DISMISS MESSAGE"));
+        boolean possibleNotice=LobbyPolicy.needsNoticeOcr(controls,cachedNotice);
         if(!possibleNotice && lobby.useBattleVision(controls)){
             processVision(copy,controls,session);return;
         }
@@ -968,9 +968,36 @@ public class AgentService extends AccessibilityService {
             readModeCard(copy,controls,session,index+1);
         });
     }
+    private boolean clickObservedClose(AccessibilityNodeInfo node,MatchPolicy.Control target,int depth,int[] budget){
+        if(node==null||depth>22||--budget[0]<0||!matches(node))return false;
+        if(node.isVisibleToUser()&&node.isEnabled()&&node.isClickable()){
+            Rect bounds=new Rect();node.getBoundsInScreen(bounds);
+            if(bounds.contains(target.x(),target.y())&&bounds.width()<frameWidth*.35&&bounds.height()<frameHeight*.45){
+                for(CharSequence raw:new CharSequence[]{node.getText(),node.getContentDescription()}){
+                    if(raw==null)continue;
+                    String label=MatchPolicy.normalize(raw.toString());
+                    if(label.matches("X|×|✕|✖|CERRAR( .*)?|CLOSE( .*)?|DESCARTAR|DISMISS( .*)?|AHORA NO|NOT NOW|OMITIR|SKIP|ATRAS|BACK|REGRESAR|VOLVER")
+                        &&node.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true;
+                }
+            }
+        }
+        for(int i=0;i<node.getChildCount()&&budget[0]>0;i++){
+            AccessibilityNodeInfo child=node.getChild(i);
+            if(child!=null)try{if(clickObservedClose(child,target,depth+1,budget))return true;}finally{child.recycle();}
+        }
+        return false;
+    }
     private void actLobby(MatchPolicy.Move move){
         if(!focused()){awaitClientFocus();return;}
         final int session=generation;
+        if(move.name().equals("Cerrar aviso")){
+            AccessibilityNodeInfo root=getRootInActiveWindow();
+            boolean clicked=false;
+            try{clicked=clickObservedClose(root,move.control(),0,new int[]{350});}
+            finally{if(root!=null)root.recycle();}
+            if(clicked){lobby.completed(move,SystemClock.uptimeMillis());motorReason="Panel: clic de accesibilidad enviado";report(lobby.status());later(160);return;}
+        }
+        if(!canGesture()){motorReason="Servicio sin permiso de gestos";report(motorReason);later(1000);return;}
         Path path=new Path();path.moveTo(move.control().x(),move.control().y());
         if(move.name().equals(LobbyPolicy.SEARCH_ROSTER)){
             int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
@@ -1180,3 +1207,4 @@ public class AgentService extends AccessibilityService {
         if(sent)report(m.name()+" · joystick "+(stick||carry?(compatibleGestures?"compatible":"sostenido"):"liberado")+" · "+(stick?actual.move().duration()+" ms · ":"")+"imagen "+(now-lastCapture)+" ms · "+balance.label()+" · curiosidad "+String.format(java.util.Locale.ROOT,"%.2f",explorer.reward)+" · rivales "+enemies+(SystemClock.uptimeMillis()<missionUntil?" · misión "+mission:"")+" · "+strategy.label()+" · "+learner.tactics.timing.status()+" · mejoras "+upgrades.confirmed()+" · "+learner.siege.status()+" · "+learner.siege.encounterStatus(now)+" · "+learner.dodge.status()+" · "+learner.dyrroth.status());
     }
 }
+

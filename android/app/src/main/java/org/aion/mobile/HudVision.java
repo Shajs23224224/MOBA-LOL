@@ -186,6 +186,17 @@ final class HudVision {
             if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
             if(stick==null)stick=v.mobileStickAnchor();
             int[] attack=v.sword();
+            // Confirm a strong close candidate on the higher-resolution image
+            // before the optional spawn fast path can ignore an overlay.
+            MatchPolicy.Control coarse=MatchPolicy.get(out,"HUD/PANEL_CLOSE_X","HUD/CLOSE_X");
+            if(coarse!=null&&bw>384){
+                MatchPolicy.Control refined=LobbyVision.closeIcon(battlePixels,bw,bh,source.getWidth(),source.getHeight(),coarse);
+                if(refined!=null&&refined.label().equals("HUD/PANEL_CLOSE_X")
+                    &&Math.hypot(refined.x()-coarse.x(),refined.y()-coarse.y())<source.getHeight()*.06){
+                    out.remove(coarse);
+                    out.add(new MatchPolicy.Control("HUD/MODAL_CLOSE_X",refined.x(),refined.y()));
+                }
+            }
             // A verified safe allied spawn needs movement before optional skills/upgrade scans.
             // Never bypass modal, threat, hero, or independent minimap checks.
             boolean mapRead=false;
@@ -193,7 +204,7 @@ final class HudVision {
                 &&MatchPolicy.get(entities,"HUD/HP_PERCENT")!=null
                 &&MatchPolicy.get(entities,"HUD/HP_PERCENT").barWidth()>=80&&!LobbyPolicy.strongMenu(out)
                 &&LobbyPolicy.dismissControl(out,source.getWidth(),source.getHeight())==null
-                &&MatchPolicy.get(out,"HUD/CLOSE_X")==null&&MatchPolicy.get(out,"HUD/PANEL_CLOSE_X")==null
+                &&MatchPolicy.get(out,"HUD/PANEL_CLOSE_X","HUD/MODAL_CLOSE_X")==null
                 &&entities.stream().noneMatch(c->c.label().startsWith("ENEMY"))
                 &&hazards.stream().noneMatch(c->!c.label().equals("THREAT/ORIGIN"))){
                 List<MatchPolicy.Control> map=new java.util.ArrayList<>();
@@ -215,8 +226,8 @@ final class HudVision {
                 if(heroSkills.stream().anyMatch(c->c.label().startsWith("HUD/DYRROTH_SLOT/")&&Math.hypot(c.x()-ax,c.y()-ay)<source.getWidth()*.04))attack=null;
             }
             // Small or anti-aliased close icons can disappear at 384px.
-            if(MatchPolicy.get(out,"HUD/PANEL_CLOSE_X")==null&&bw>384
-                &&(player==null||stick==null||attack==null||MatchPolicy.get(out,"HUD/CLOSE_X")!=null)){
+            if(MatchPolicy.get(out,"HUD/PANEL_CLOSE_X","HUD/MODAL_CLOSE_X")==null&&bw>384
+                &&(player==null||stick==null||attack==null)){
                 MatchPolicy.Control refined=LobbyVision.closeIcon(battlePixels,bw,bh,source.getWidth(),source.getHeight());
                 if(refined!=null){
                     out.removeIf(c->c.label().equals("HUD/CLOSE_X"));
@@ -259,3 +270,4 @@ final class HudVision {
                 out.add(new MatchPolicy.Control(names[i],pts[i][0]*source.getWidth()/384,pts[i][1]*source.getHeight()/h,pts[i].length==3?pts[i][2]:-1));
     }
 }
+

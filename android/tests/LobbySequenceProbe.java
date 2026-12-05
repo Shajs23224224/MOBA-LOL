@@ -44,6 +44,9 @@ final class LobbySequenceProbe {
             if(pixels[y*384+x]==0)pixels[y*384+x]=0xff707070;
         var card=LobbyVision.scan(pixels,384,173,W,H);
         check(LobbyPolicy.dismissControl(card,W,H)!=null,"image card with verified edges and X");
+        var coarse=LobbyPolicy.dismissControl(card,W,H);
+        var refined=LobbyVision.closeIcon(pixels,384,173,W,H,coarse);
+        check(refined!=null&&refined.label().equals("HUD/PANEL_CLOSE_X")&&Math.hypot(coarse.x()-refined.x(),coarse.y()-refined.y())<20,"localized refinement retains confirmed close");
         // Left-hand image panel, smaller close icon and multiple decorative X marks.
         int[] leftPanel=new int[384*173];
         for(int y=12;y<139;y++)for(int x=38;x<328;x++)leftPanel[y*384+x]=0xff707070;
@@ -135,6 +138,19 @@ final class LobbySequenceProbe {
         partialBattle.remove(partialBattle.size()-1);
         partialBattle.add(new Control("HUD/PANEL_CLOSE_X",1350,105));
         check(LobbyPolicy.dismissControl(partialBattle,W,H)==null,"live HUD rejects uncorroborated panel close");
+        check(!LobbyPolicy.needsNoticeOcr(partialBattle,false),"unverified cross must not stall live gestures through synchronous OCR");
+        check(LobbyPolicy.needsNoticeOcr(partialBattle,true),"cached notice plus visual close still requests confirmation");
+        var overlay=new ArrayList<>(partialBattle);
+        overlay.add(new Control("HUD/MODAL_CLOSE_X",1351,106));
+        check(LobbyPolicy.dismissControl(overlay,W,H).label().equals("HUD/MODAL_CLOSE_X"),"confirmed image overlay overrides visible game background");
+        overlay.add(c("Partida encontrada",760,200));
+        check(LobbyPolicy.dismissControl(overlay,W,H)==null,"confirmed panel never cancels entry without a notice");
+        overlay.add(c("Aviso del sistema",760,100));
+        check(LobbyPolicy.dismissControl(overlay,W,H)!=null,"independent notice protects essential flow from overlapping ad");
+        var closeGlyph=list(c("X",1350,106),new Control("HUD/CLOSE_X",1348,104));
+        check(LobbyPolicy.dismissControl(closeGlyph,W,H)!=null,"visual and OCR close agree in menu");
+        check(!LobbyPolicy.needsNoticeOcr(list(new Control("HUD/CLOSE_X",1350,100)),false),"decorative X alone not a notice");
+
         var recovery=new Navigation().localRecovery(partialBattle,OnlinePolicy.State.from(partialBattle,W),null);
         check(recovery!=null&&recovery.move().duration()>=420,"mapless battle produces joystick movement");
         var hudOnly=list(c("Joystick",290,550),c("Attack",1300,550),c("Player",760,300),
@@ -187,3 +203,4 @@ final class LobbySequenceProbe {
         }
     }
 }
+

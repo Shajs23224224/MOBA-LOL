@@ -4,7 +4,7 @@ public final class GestureBackendProbe {
     public static void main(String[] args){
         var backend=new GestureBackend();
         check(backend.duration(400,true,false)>=950,"sustained first probe");
-        check(backend.stagedProbe()&&backend.rampDuration(950)==140,"short ramp then stationary contact");
+        check(!backend.stagedProbe()&&backend.rampDuration(950)==140,"first contact uses one compatible finite stroke");
         backend.completed();check(!backend.continuous(),"callback is not visual proof");
         backend.result(true);check(backend.continuous(),"verified movement promotes");
         check(backend.duration(620,false,false,true)==420,"combat feedback shortened only when continuous");
@@ -22,8 +22,8 @@ public final class GestureBackendProbe {
         backend.result(false);backend.result(false);
         float r3=backend.radius(100);int d3=backend.duration(400,true,false);
         check(r1!=r2&&r2!=r3&&r3!=r1&&d1!=d2&&d2!=d3,"three observable stationary recovery profiles");
-        check(!backend.continuous(),"persistent stationarity does not promote backend");
-        backend.failure();check(!backend.continuous()&&backend.profile()!=0,"cancellation changes profile");
+        check(!backend.continuous()&&backend.stagedProbe(),"stationarity enables alternative staged probe without premature promotion");
+        backend.failure();check(!backend.continuous()&&backend.profile()!=0&&!backend.stagedProbe(),"cancellation disables split probe");
         var trace=new MotionTrace();trace.begin(1,100,1000,false,false,new MatchPolicy.Control("MAP_SELF",200,200),1,0);
         trace.accepted(1);trace.complete(1,false);
         check(trace.verified()==0,"acceptance is not movement");
@@ -32,3 +32,4 @@ public final class GestureBackendProbe {
         System.out.println("GestureBackendProbe OK");
     }
 }
+

@@ -78,7 +78,7 @@ final class LobbyPolicy {
     static boolean noticeTitle(String text) {
         // Titles can contain a subtitle, punctuation or a campaign name.
         String t=text.replaceAll("^[¡!¿? :]+","").trim();
-        return t.matches("(ANUNCIO(S)?|AVISO(S)?|MENSAJE(S)?( DEL SISTEMA)?|NOTIFICACION(ES)?|NOVEDADES|PROMOCION(ES)?|OFERTA (ESPECIAL|LIMITADA)|NOTICIAS|EVENTO(S)? (ESPECIAL(ES)?|LIMITADO(S)?|DE TEMPORADA)|NUEVO EVENTO|RECOMPENSA(S)? (DIARIA(S)?|DE INICIO DE SESION)|INICIO DE SESION DIARIO|BIENVENID[OA][S]?|REGISTRO DIARIO|ACTUALIZACION (DISPONIBLE|DEL JUEGO)|ANNOUNCEMENT(S)?|NOTICE(S)?|MESSAGE(S)?|SYSTEM MESSAGE|NOTIFICATION(S)?|SPECIAL OFFER|DAILY REWARD|LOGIN REWARD)([ :!].*)?");
+        return t.matches("(ANUNCIO(S)?|AVISO(S)?|MENSAJE(S)?( DEL SISTEMA)?|NOTIFICACION(ES)?( DEL SISTEMA)?|INVITACION(ES)?( DE EQUIPO)?|RECOMPENSA(S)? DEL EVENTO|NOVEDADES|PROMOCION(ES)?|OFERTA (ESPECIAL|LIMITADA)|NOTICIAS|EVENTO(S)? (ESPECIAL(ES)?|LIMITADO(S)?|DE TEMPORADA)|NUEVO EVENTO|RECOMPENSA(S)? (DIARIA(S)?|DE INICIO DE SESION)|INICIO DE SESION DIARIO|BIENVENID[OA][S]?|REGISTRO DIARIO|ACTUALIZACION (DISPONIBLE|DEL JUEGO)|ANNOUNCEMENT(S)?|NOTICE(S)?|MESSAGE(S)?|SYSTEM MESSAGE|NOTIFICATION(S)?|SPECIAL OFFER|DAILY REWARD|LOGIN REWARD)([ :!].*)?");
     }
 
     static Control dismissControl(List<Control> controls, int width, int height) {
@@ -88,13 +88,26 @@ final class LobbyPolicy {
         boolean notice=controls.stream().anyMatch(c->noticeTitle(c.label())&&c.y()>0&&c.y()<height*.72);
         boolean protectedScreen=liveHud(controls)||draft(controls)||acceptance(controls)||result(controls)
             ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
+        Control confirmed=unique(controls,width,height,"HUD/MODAL_CLOSE_X");
+        // Two scale-independent observations of a cross AND rectangular panel
+        // can override spurious gameplay detections, never genuine flow dialogs.
+        boolean essential=draft(controls)||acceptance(controls)||result(controls)
+            ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
+        if(confirmed!=null&&(!essential||notice))return confirmed;
         Control panel=unique(controls,width,height,"HUD/PANEL_CLOSE_X");
         if(panel!=null&&!protectedScreen)return panel;
         Control close=unique(controls,width,height,"CERRAR","CLOSE","DESCARTAR","DISMISS");
         // A literal Close is actionable in a menu, but never substitute it for
         // the real Enter, hero selection, result or an active combat HUD.
         if(close!=null&&(notice||!protectedScreen))return close;
-        if(!notice)return null;
+        if(!notice){
+            // OCR and image geometry both locate the same X on a non-game screen.
+            Control glyph=unique(controls,width,height,"X","×","✕","✖");
+            Control visual=unique(controls,width,height,"HUD/CLOSE_X");
+            if(!protectedScreen&&glyph!=null&&visual!=null
+                &&Math.hypot(glyph.x()-visual.x(),glyph.y()-visual.y())<Math.max(12,width*.025))return visual;
+            return null;
+        }
         if(panel!=null)return panel;
         close=unique(controls,width,height,"X","×","✕","✖","HUD/CLOSE_X");
         if(close!=null)return close;
@@ -102,6 +115,14 @@ final class LobbyPolicy {
         if(close!=null)return close;
         if(words(controls,"ATRAS PARA CERRAR","BACK TO CLOSE"))return new Control("SYSTEM_BACK",0,0);
         return null;
+    }
+
+    static boolean needsNoticeOcr(List<Control> controls, boolean cachedNotice){
+        boolean explicit=controls.stream().anyMatch(c->noticeTitle(c.label()));
+        if(explicit)return true;
+        // A single X in a live battlefield is not evidence of a dialog.
+        // The regular asynchronous battlefield OCR still observes announcements.
+        return cachedNotice && has(controls,"HUD/PANEL_CLOSE_X","HUD/MODAL_CLOSE_X","HUD/CLOSE_X");
     }
 
     Move dismiss(Control control,long now,int width) {
@@ -449,3 +470,4 @@ final class LobbyPolicy {
         return waitFor("Esperando modo "+mode.title+" visible y controles del menú");
     }
 }
+

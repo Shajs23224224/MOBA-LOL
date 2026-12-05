@@ -90,9 +90,17 @@ final class LobbyVision {
     /** Pixel-measured X; rank verified panel corners above decorative crosses.
      * A raw cross still requires text context and must not authorize blind taps. */
     static Control closeIcon(int[] pixels,int w,int h,int sw,int sh) {
+        return closeIcon(pixels,w,h,sw,sh,null);
+    }
+    // Refine a measured location instead of searching the whole 768px frame
+    // again on every gameplay decision with a decorative cross.
+    static Control closeIcon(int[] pixels,int w,int h,int sw,int sh,Control near) {
         int minR=Math.max(3,h/90),maxR=Math.max(6,(int)(h*.048)),margin=minR+1;
+        int reach=Math.max(5,h/14),nx=near==null?0:near.x()*w/sw,ny=near==null?0:near.y()*h/sh;
+        int left=near==null?margin:Math.max(margin,nx-reach),right=near==null?w-margin:Math.min(w-margin,nx+reach+1);
+        int top=near==null?margin:Math.max(margin,ny-reach),bottom=near==null?h-margin:Math.min(h-margin,ny+reach+1);
         ArrayList<Cross> candidates=new ArrayList<>();
-        for(int y=margin;y<h-margin;y++)for(int x=margin;x<w-margin;x++){
+        for(int y=top;y<bottom;y++)for(int x=left;x<right;x++){
             if(!(y<h*.48&&(x<w*.48||x>w*.52)||y>h*.58&&x>w*.25&&x<w*.75))continue;
             int center=light(pixels[y*w+x]);boolean bright=center>=120;
             int score=0,rr=0;
@@ -177,3 +185,4 @@ final class LobbyVision {
         return best>0?new Control("HUD/DYRROTH_PORTRAIT",bestX*sw/w,bestY*sh/h):name;
     }
 }
+
