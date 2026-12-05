@@ -304,7 +304,7 @@ final class LobbyPolicy {
         return true;
     }
     private Control roomStart(List<Control> c,int w,int h){
-        if(!expectedRoom(c,h)||queueVisible(c)||acceptance(c)||draft(c)||loading(c)||result(c)
+        if(selector(c)||!expectedRoom(c,h)||queueVisible(c)||acceptance(c)||draft(c)||loading(c)||result(c)
             ||has(c,BAN)||dismissControl(c,w,h)!=null)return null;
         Control explicit=startButton(c,w,h);
         if(explicit!=null)return explicit;
@@ -336,9 +336,21 @@ final class LobbyPolicy {
             &&dismissControl(c,w,h)==null&&entryControl(c,now,w,h)==null&&expectedRoom(c,h)
             &&roomStart(c,w,h)!=null;
     }
+    // A verified current selector layout provides both exact card centres,
+    // independent of OCR. Never select Coliseo or a different mode as fallback.
+    private static boolean fixedSelector(List<Control> c){
+        return has(c,"HUD/MODE_SELECTOR")&&has(c,"HUD/PROFILE_RANKED")&&has(c,"HUD/PROFILE_CLASSIC");
+    }
+    private Control fixedModeCard(List<Control> c,int w,int h){
+        if(!fixedSelector(c)||draft(c)||loading(c)||result(c)||acceptance(c)||has(c,BAN)||queueVisible(c)
+            ||dismissControl(c,w,h)!=null||has(c,"HUD/FIXED_PROFILE"))return null;
+        return mode==Mode.RANKED?unique(c,w,h,"HUD/PROFILE_RANKED"):
+            mode==Mode.CLASSIC?unique(c,w,h,"HUD/PROFILE_CLASSIC"):null;
+    }
+    boolean fixedModeReady(List<Control> c,int w,int h){return fixedModeCard(c,w,h)!=null;}
     boolean priorityMenu(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)||dismissControl(c,w,h)!=null)return false;
-        return entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
+        return fixedModeReady(c,w,h)||entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
             ||phase!=Phase.QUEUE&&roomStart(c,w,h)!=null;
     }
     boolean refineEntry(List<Control> c,long now,int w,int h){
@@ -356,7 +368,7 @@ final class LobbyPolicy {
             (region(c,w,h,.73,.99,.10,.85,"DYRROTH")!=null
              ||region(c,w,h,.15,.65,0,.24,"DYRROTH")!=null
              ||has(c,"SELECTED/DYRROTH"));
-        if(selector(c))return has(c,Mode.CLASSIC.labels)&&has(c,Mode.RANKED.labels);
+        if(selector(c))return fixedSelector(c)||has(c,Mode.CLASSIC.labels)&&has(c,Mode.RANKED.labels);
         if(home(c))return region(c,w,h,.76,.99,.80,.99,Mode.CLASSIC.labels)!=null
             ||region(c,w,h,.76,.99,.80,.99,Mode.RANKED.labels)!=null
             ||unique(c,w,h,MODE_MENU)!=null;
@@ -462,6 +474,12 @@ final class LobbyPolicy {
                 return null;
             }
             return waitFor("Esperando a Dyrroth en la lista de héroes");
+        }
+        Control fixedCard=fixedModeCard(c,w,h);
+        if(fixedCard!=null){
+            // A freshly seen full selector proves we are no longer queued.
+            phase=Phase.HOME;queuedAt=-100000;played=finished=false;
+            return propose("Elegir "+mode.title,fixedCard,now,w);
         }
         // An underlying home or mode screen must not overwrite the queue while
         // waiting for the match-found dialog OCR.

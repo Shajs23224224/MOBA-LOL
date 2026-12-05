@@ -22,6 +22,28 @@ final class LobbyVision {
             &&palette(px,w,h,.60,.75,.65,.85,false)>.50
             &&palette(px,w,h,.60,.75,.90,.98,false)>.65;
     }
+    // Current MLBB selector: blue Coliseo on top, golden Clasificatoria
+    // in the middle, blue Clásica below, and a separate dark-blue sidebar.
+    // Sampling the flanks avoids the rank emblem and map illustration.
+    static boolean fixedSelector(int[] px,int w,int h){
+        if(w<200||h<90||px.length!=w*h)return false;
+        return palette(px,w,h,.60,.75,.10,.25,false)>.62
+            &&palette(px,w,h,.57,.61,.35,.60,true)>.84
+            &&palette(px,w,h,.73,.78,.35,.60,true)>.84
+            &&palette(px,w,h,.60,.75,.56,.62,true)>.76
+            &&palette(px,w,h,.56,.79,.64,.70,true)>.42
+            &&palette(px,w,h,.55,.59,.76,.88,false)>.70
+            &&palette(px,w,h,.60,.75,.90,.98,false)>.78
+            &&palette(px,w,h,.85,.94,.32,.64,false)>.85
+            &&palette(px,w,h,.82,.91,.72,.98,false)>.85
+            &&palette(px,w,h,.34,.48,.35,.60,true)<.35;
+    }
+    static List<Control> fixedModeCards(int[] px,int w,int h,int sw,int sh){
+        if(!fixedSelector(px,w,h))return List.of();
+        return List.of(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2),
+            new Control("HUD/PROFILE_RANKED",Math.round(sw*1018f/1536),Math.round(sh*461f/691),100),
+            new Control("HUD/PROFILE_CLASSIC",Math.round(sw*990f/1536),Math.round(sh*652f/691),100));
+    }
     private static double palette(int[] px,int w,int h,double l,double r,double t,double b,boolean warm){
         int hit=0,total=0;
         for(int y=(int)(h*t);y<(int)(h*b);y++)for(int x=(int)(w*l);x<(int)(w*r);x++){
@@ -201,6 +223,8 @@ final class LobbyVision {
 
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
+        List<Control> fixed=fixedModeCards(px,w,h,sw,sh);
+        if(!fixed.isEmpty())return fixed;
         Control close=closeIcon(px,w,h,sw,sh);
         if(close!=null)out.add(close);
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));

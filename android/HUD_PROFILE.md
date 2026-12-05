@@ -1,4 +1,4 @@
-# AION — perfil fijo del Galaxy A21s (0.47.6)
+# AION — perfil fijo del Galaxy A21s (0.47.7)
 
 Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
 con origen en la esquina superior izquierda; se escalan para la resolución de
@@ -22,3 +22,9 @@ El perfil no sustituye la visión de enemigos, terreno, torres, disponibilidad
 de habilidades ni salud. No intenta gestos con el HUD ausente o durante carga.
 El modelo aprende de desplazamiento, daño, efecto, vida y otros resultados
 observados en el juego, no sólo de los callbacks de Android.
+
+## Selector de modos (0.47.7)
+
+- Clasificatoria: (1018, 461). Clásica: (990, 652).
+- Reconocer primero Coliseo azul, tarjeta dorada central, Clásica azul inferior y la barra lateral oscura. Seleccionar únicamente el modo configurado tras dos observaciones.
+- Conservar prioridad del cierre de anuncios. Si la sala aparece, pulsar Comenzar Juego; no repetir la selección fuera del selector.

@@ -821,6 +821,10 @@ public class AgentService extends AccessibilityService {
         if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null){
             copy.recycle();decide(controls);return;
         }
+        // The complete calibrated selector is independent of missing OCR text.
+        if(lobby.fixedModeReady(controls,frameWidth,frameHeight)){
+            copy.recycle();decide(controls);return;
+        }
         boolean cachedNotice=SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
                 LobbyPolicy.noticeTitle(MatchPolicy.normalize(line.text())) || MatchPolicy.normalize(line.text()).matches("CERRAR (ANUNCIO|MENSAJE|AVISO)|CLOSE (AD|ANNOUNCEMENT)|DISMISS MESSAGE"));
         boolean possibleNotice=LobbyPolicy.needsNoticeOcr(controls,cachedNotice&&MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null);
