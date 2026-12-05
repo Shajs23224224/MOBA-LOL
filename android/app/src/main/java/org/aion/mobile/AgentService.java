@@ -804,7 +804,8 @@ public class AgentService extends AccessibilityService {
         if(!focused()){copy.recycle();awaitClientFocus();return;}
         // During a continued stroke the knob may be displaced or invisible.
         // Preserve its original confirmed centre only with fresh match evidence.
-        MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
+        if(MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null)
+            MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
         if(SystemClock.uptimeMillis()-textAt<650){
             for(ScreenSemantics.Line line:textLines){
                 String label=MatchPolicy.normalize(line.text());
@@ -822,7 +823,7 @@ public class AgentService extends AccessibilityService {
         }
         boolean cachedNotice=SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
                 LobbyPolicy.noticeTitle(MatchPolicy.normalize(line.text())) || MatchPolicy.normalize(line.text()).matches("CERRAR (ANUNCIO|MENSAJE|AVISO)|CLOSE (AD|ANNOUNCEMENT)|DISMISS MESSAGE"));
-        boolean possibleNotice=LobbyPolicy.needsNoticeOcr(controls,cachedNotice);
+        boolean possibleNotice=LobbyPolicy.needsNoticeOcr(controls,cachedNotice&&MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null);
         if(!possibleNotice && lobby.useBattleVision(controls)){
             processVision(copy,controls,session);return;
         }
@@ -1014,7 +1015,7 @@ public class AgentService extends AccessibilityService {
     private void actLobby(MatchPolicy.Move move){
         if(!focused()){awaitClientFocus();return;}
         final int session=generation;
-        if(move.name().equals("Cerrar aviso")){
+        if(move.name().equals("Cerrar aviso")&&!move.control().label().equals("HUD/PROFILE_CLOSE")){
             AccessibilityNodeInfo root=getRootInActiveWindow();
             boolean clicked=false;
             try{clicked=clickObservedClose(root,move.control(),0,new int[]{350});}
@@ -1028,6 +1029,7 @@ public class AgentService extends AccessibilityService {
             path.lineTo(move.control().x(),move.control().y()+move.dy()*height);
         }
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
+        motorReason="Menú: "+move.name()+" en "+move.control().x()+","+move.control().y();
         report(lobby.status());
         final long operation=watch("gesto menú",move.duration()+1200L);
         try{

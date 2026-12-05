@@ -1,0 +1,24 @@
+# AION — perfil fijo del Galaxy A21s (0.47.6)
+
+Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
+con origen en la esquina superior izquierda; se escalan para la resolución de
+captura real. Se conservan las coordenadas mientras esté confirmado el HUD.
+
+| Control | X | Y | Función y decisión |
+|---|---:|---:|---|
+| Cerrar anuncio X | 1299 | 84 | Cerrar inmediatamente cuando coincidan el icono X y el fondo oscurecido; reobservar y volver al flujo de menú. |
+| Comenzar Juego | 578 | 569 | Botón amarillo real de sala; iniciar el modo elegido. Nunca sustituir Entrar. |
+| Joystick | 303 | 541 | Mantener contacto y arrastrar; arriba es -Y, abajo +Y, derecha +X, izquierda -X. Combinar ambos ejes para diagonales. |
+| Ataque básico | 1285 | 592 | Atacar enemigo, súbdito o estructura confirmado y dentro del alcance; respetar cadencia. |
+| Habilidad 1 (AOE) | 1095 | 605 | Área de efecto cercana; apuntar hacia el objetivo, cuando esté disponible. |
+| Habilidad 2 (Parpadeo) | 1164 | 478 | Desplazamiento y seguimiento; validar segunda fase, alcance, esquiva y efecto. |
+| Habilidad 3 (Daño explosivo) | 1290 | 405 | Definitiva; anticipar objetivo, utilizar si disponible y con posibilidad de impacto. |
+| Regresar | 780 | 618 | Retorno a base cuando la vida es baja y la zona es segura. |
+| Regen. | 878 | 617 | Recuperación de salud; evitar desperdicio a vida completa. |
+| Revitalizar | 974 | 616 | Hechizo de recuperación defensiva; utilizar si hace falta y está disponible. |
+| Ampliar minimapa | 315 | 204 | Consultar mapa sólo en zona segura y si existe una forma confirmada de cerrarlo. |
+
+El perfil no sustituye la visión de enemigos, terreno, torres, disponibilidad
+de habilidades ni salud. No intenta gestos con el HUD ausente o durante carga.
+El modelo aprende de desplazamiento, daño, efecto, vida y otros resultados
+observados en el juego, no sólo de los callbacks de Android.

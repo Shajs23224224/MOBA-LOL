@@ -138,6 +138,41 @@ final class LobbyVision {
         return new Control(best.panel?"HUD/PANEL_CLOSE_X":"HUD/CLOSE_X",best.x*sw/w,best.y*sh/h);
     }
 
+    /** Close X for the supplied promotional panel: the white diagonal cross
+     * at 84.6%,12.2% plus a genuinely dimmed outer screen. No generic GO tap. */
+    static Control fixedPopup(int[] px,int w,int h,int sw,int sh){
+        if(w<200||h<90||px.length!=w*h)return null;
+        double outer=0,center=0;int on=0,cn=0;
+        for(int y=(int)(h*.15);y<h*.78;y+=2)for(int x=0;x<w;x+=2){
+            if(x<w*.14||x>w*.90){outer+=light(px[y*w+x]);on++;}
+            else if(x>w*.24&&x<w*.77){center+=light(px[y*w+x]);cn++;}
+        }
+        if(on==0||cn==0||outer/on>43||center/cn<65||center/cn-outer/on<36)return null;
+        int ax=Math.round(sw*1299f/1536),ay=Math.round(sh*84f/691);
+        Control near=new Control("HUD/PROFILE_CLOSE",ax,ay);
+        Control cross=closeIcon(px,w,h,sw,sh,near);
+        if(cross!=null&&Math.hypot(cross.x()-ax,cross.y()-ay)<sh*.055)
+            return new Control("HUD/PROFILE_CLOSE",cross.x(),cross.y(),100);
+        // A small anti-aliased X may not satisfy the general candidate detector.
+        // Verify four white diagonal rays and a darker axial neighbourhood.
+        int xx=Math.round(w*1299f/1536),yy=Math.round(h*84f/691);
+        int reach=Math.max(2,h/70),best=0,bx=0,by=0;
+        for(int y=yy-reach;y<=yy+reach;y++)for(int x=xx-reach;x<=xx+reach;x++){
+            for(int r=Math.max(2,h/110);r<=Math.max(3,h/40);r++){
+                if(x-r<0||y-r<0||x+r>=w||y+r>=h)continue;
+                int diagonal=0,axis=0;
+                for(int k=Math.max(1,r/2);k<=r;k++){
+                    int a=light(px[(y-k)*w+x-k]),b=light(px[(y-k)*w+x+k]),c=light(px[(y+k)*w+x-k]),d=light(px[(y+k)*w+x+k]);
+                    diagonal+=Math.min(Math.min(a,b),Math.min(c,d));
+                    axis+=Math.max(Math.max(light(px[(y-k)*w+x]),light(px[(y+k)*w+x])),Math.max(light(px[y*w+x-k]),light(px[y*w+x+k])));
+                }
+                int n=r-Math.max(1,r/2)+1,score=(diagonal-axis)/n;
+                if(diagonal/n>=92&&score>best&&score>=27){best=score;bx=x;by=y;}
+            }
+        }
+        return best==0?null:new Control("HUD/PROFILE_CLOSE",bx*sw/w,by*sh/h,100);
+    }
+
     // The room has four evenly spaced dark invitation tiles on tall blue
     // cards. This is independent of the decorative gold start button/OCR.
     static boolean roomCards(int[] px,int w,int h){

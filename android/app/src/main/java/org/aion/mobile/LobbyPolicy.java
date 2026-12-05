@@ -82,6 +82,8 @@ final class LobbyPolicy {
     }
 
     static Control dismissControl(List<Control> controls, int width, int height) {
+        Control fixed=unique(controls,width,height,"HUD/PROFILE_CLOSE");
+        if(fixed!=null)return fixed;
         Control explicit=unique(controls,width,height,"CERRAR ANUNCIO","CERRAR AVISO","CERRAR MENSAJE","CERRAR VENTANA","CERRAR VENTANA EMERGENTE","BOTON CERRAR","CLOSE BUTTON",
             "CERRAR POPUP","CLOSE AD","CLOSE ANNOUNCEMENT","CLOSE POPUP","DISMISS MESSAGE");
         if(explicit!=null)return explicit;
@@ -126,6 +128,12 @@ final class LobbyPolicy {
     }
 
     Move dismiss(Control control,long now,int width) {
+        // The calibrated X already has independent diagonal and dim-overlay
+        // evidence from this frame. No second slow OCR capture is necessary.
+        if(control.label().equals("HUD/PROFILE_CLOSE")){
+            if(last.equals("Cerrar aviso / Cerrar aviso")&&now-lastAt<900)return waitFor("Verificando cierre");
+            note="Cerrar anuncio por X calibrada";return new Move("Cerrar aviso",control,0,0,90);
+        }
         return propose("Cerrar aviso",control,now,width);
     }
     private static boolean result(List<Control> c){
@@ -153,7 +161,7 @@ final class LobbyPolicy {
         return modes>=2||modes>=1&&words(c,"CARA A CARA","VISION GENERAL DEL CAMPO","TUTORIAL");
     }
     static boolean strongMenu(List<Control> c){
-        return has(c,"HUD/ROOM_CARDS")&&has(c,"HUD/LOBBY_GOLD")||selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
+        return has(c,"HUD/PROFILE_CLOSE")||has(c,"HUD/ROOM_CARDS")&&has(c,"HUD/LOBBY_GOLD")||selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
             ||has(c,"COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZARJUEGO","COMENZAR JUEG0","COMENZAR PARTIDA","START GAME")
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
@@ -163,6 +171,7 @@ final class LobbyPolicy {
         if(!has(c,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")
             ||!has(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK")
             ||!has(c,"PLAYER","JUGADOR"))return false;
+        if(has(c,"HUD/FIXED_PROFILE"))return true;
         boolean map=has(c,"MAP_SELF")&&(has(c,"MAP_ALLY_STRUCTURE","MAP_ALLY_CORE")||has(c,"MAP_ENEMY_STRUCTURE","MAP_ENEMY_CORE"));
         long corridors=c.stream().filter(x->x.label().startsWith("PATH/")).count();
         Control hp=get(c,"HUD/HP_PERCENT");
@@ -190,6 +199,7 @@ final class LobbyPolicy {
     }
     boolean gameplay(List<Control> c){
         if(strongMenu(c)||((phase==Phase.QUEUE||phase==Phase.DRAFT)&&has(c,ENTRY)))return false;
+        if(has(c,"HUD/FIXED_PROFILE")&&liveHud(c))return true;
         boolean stick=has(c,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO"),atk=has(c,"ATTACK","ATACAR","ATAQUE BASICO","BASIC ATTACK");
         boolean player=has(c,"PLAYER","JUGADOR");
         boolean map=has(c,"MAP_ALLY_STRUCTURE","MAP_ALLY_CORE")&&has(c,"MAP_ENEMY_STRUCTURE","MAP_ENEMY_CORE");
@@ -200,7 +210,7 @@ final class LobbyPolicy {
         return world||stick&&atk&&player||played&&!finished&&(stick||atk)&&(player||stick&&atk);
     }
     boolean useBattleVision(List<Control> controls){
-        if(phase==Phase.QUEUE||!gameplay(controls)||has(controls,"HUD/MODE_SELECTOR"))return false;
+        if(!gameplay(controls)||has(controls,"HUD/MODE_SELECTOR")||phase==Phase.QUEUE&&!has(controls,"HUD/FIXED_PROFILE"))return false;
         boolean terrain=controls.stream().filter(c->c.label().startsWith("PATH/")).count()>=8;
         boolean battlefield=has(controls,"PLAYER","JUGADOR")&&(has(controls,"MAP_SELF")||terrain)
             &&has(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO")

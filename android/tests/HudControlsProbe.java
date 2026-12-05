@@ -48,6 +48,44 @@ final class HudControlsProbe {
         var heal=policy.recover(frame,state,3200,true,false,true);
         check(heal!=null&&heal.arm().equals("hud/revitalize"),"emergency spell, not recall");
         check(policy.map(frame,state,3200,false)==null,"do not expand in combat");
+        // The supplied coordinates remain exact without ring/skill detectors.
+        int[] fixedPixels=new int[w*h];Arrays.fill(fixedPixels,0xff68745a);
+        for(int y=12;y<102;y++)for(int x=40;x<140;x++)fixedPixels[y*w+x]=(x%9<2)?0xffd64e42:0xff2599bb;
+        disc(fixedPixels,w,h,152,270,23,0xff1a718a);
+        disc(fixedPixels,w,h,643,296,29,0xff48b9dc);
+        disc(fixedPixels,w,h,548,303,19,0xffd1458f);
+        disc(fixedPixels,w,h,582,239,19,0xff322049);
+        disc(fixedPixels,w,h,645,203,19,0xff271d3e);
+        disc(fixedPixels,w,h,390,309,15,0xff4f8be8);
+        disc(fixedPixels,w,h,439,309,15,0xff64bc26);
+        disc(fixedPixels,w,h,487,308,15,0xff5ccb43);
+        disc(fixedPixels,w,h,157,102,7,0xffbbc7c5);
+        List<Control> fixedFrame=new ArrayList<>(List.of(player,new Control("HUD/HP_PERCENT",778,267,100)));
+        check(HudControls.applyFixed(fixedPixels,w,h,1536,691,fixedFrame),"profile activates without ring or skill detection");
+        check(get(fixedFrame,"JOYSTICK").x()==303&&get(fixedFrame,"JOYSTICK").y()==541,"fixed joystick");
+        check(get(fixedFrame,"ATTACK").x()==1285&&get(fixedFrame,"ATTACK").y()==592,"fixed attack");
+        check(get(fixedFrame,"HUD/DYRROTH_READY/1")!=null&&get(fixedFrame,"HUD/DYRROTH_READY/2")==null&&get(fixedFrame,"HUD/DYRROTH_READY/3")==null,"fixed slots preserve readiness");
+        check(fixedFrame.stream().filter(c->c.label().startsWith("HUD/CONTROL/")).count()==9,"all nine fixed locations");
+        check(get(fixedFrame,"RECALL").x()==780&&get(fixedFrame,"REGEN").x()==878&&get(fixedFrame,"REVITALIZE").x()==974,"aux exact");
+        var model=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        model.completed(new Move("Buscar partida",new Control("COMENZAR JUEGO",578,569),0,0,90),100);
+        check(model.gameplay(fixedFrame)&&model.useBattleVision(fixedFrame),"confirmed HUD overrides stale queue");
+        var move=new Navigation().localRecovery(fixedFrame,OnlinePolicy.State.from(fixedFrame,1536),null);
+        check(move!=null&&move.move().control().x()==303&&move.move().control().y()==541,"real planner uses fixed joystick");
+        var wrong=new ArrayList<>(List.of(player,new Control("HUD/HP_PERCENT",778,267,100),new Control("ELIGE UN HEROE",760,100)));
+        check(!HudControls.applyFixed(fixedPixels,w,h,1536,691,wrong),"never apply fixed controls to draft");
+        var dead=new ArrayList<>(List.of(new Control("HUD/HP_UNKNOWN",0,0)));
+        check(!HudControls.applyFixed(fixedPixels,w,h,1536,691,dead),"no fixed touches while hero not confirmed");
+        // A real outlined green track can recover the missed player without
+        // inventing a health percentage or allowing a dead hero to move.
+        for(int y=132;y<137;y++)for(int x=360;x<420;x++)fixedPixels[y*w+x]=0xff161820;
+        for(int y=133;y<135;y++)for(int x=362;x<418;x++)fixedPixels[y*w+x]=0xff50b02b;
+        var recovered=new ArrayList<Control>();
+        check(HudControls.applyFixed(fixedPixels,w,h,1536,691,recovered)&&get(recovered,"PLAYER")!=null
+            &&get(recovered,"HUD/HP_PERCENT")==null,"missed player recovered from outlined track, HP remains unknown");
+        var resized=HudControls.fixed("JOYSTICK",0,1920,864,100);
+        check(resized.x()==379&&Math.abs(resized.y()-676)<=1,"resolution scaling");
         System.out.println("HUD 0.45: nine controls, unavailable skills, no guessed taps, recovery feedback, safety OK");
     }
 }
+

@@ -26,6 +26,16 @@ final class LobbySequenceProbe {
         check(policy.dismiss(control,now+600,W)==null,"no immediate double tap");
     }
     public static void main(String[] args)throws Exception{
+        int pw=768,ph=346;int[] promo=new int[pw*ph];Arrays.fill(promo,0xff10151d);
+        for(int y=53;y<280;y++)for(int x=180;x<588;x++)promo[y*pw+x]=0xffc49a42;
+        for(int k=-7;k<=7;k++){promo[(42+k)*pw+650+k]=0xffeffaff;promo[(42+k)*pw+650-k]=0xffeffaff;}
+        var profileClose=LobbyVision.fixedPopup(promo,pw,ph,1536,691);
+        check(profileClose!=null&&Math.abs(profileClose.x()-1299)<10&&Math.abs(profileClose.y()-84)<10,"calibrated advertisement X");
+        var modal=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        check(LobbyPolicy.dismissControl(list(profileClose),W,H)!=null,"profile close bypasses OCR");
+        check(modal.dismiss(profileClose,1000,W)!=null,"immediate close with independent visual evidence");
+        Arrays.fill(promo,0xff788468);
+        check(LobbyVision.fixedPopup(promo,pw,ph,1536,691)==null,"no fixed X on battlefield");
         var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var home=list(c("Tienda",100,225),c("Preparación",395,649),c("Inventario",925,649),c("Modo",1105,658),c("Clasificatoria",1360,638),gold(1364,633));
         var a=step(p,home,1000,"Abrir Clasificatoria");check(a.control().x()>1200,"mode tile, not selector");

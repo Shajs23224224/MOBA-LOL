@@ -172,6 +172,8 @@ final class HudVision {
         Bitmap b=Bitmap.createScaledBitmap(source,384,h,true);
         try {
             HudVision v=new HudVision(b);
+            MatchPolicy.Control popup=LobbyVision.fixedPopup(v.rgb,v.w,v.h,source.getWidth(),source.getHeight());
+            if(popup!=null){out.add(popup);return null;}
             out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,source.getWidth(),source.getHeight()));
             // Verified room geometry is enough to route this frame to menu OCR.
             // Do not run enemy, minimap or combat-ring scans on a room screen.
@@ -182,12 +184,26 @@ final class HudVision {
             int bw=Math.min(768,source.getWidth()),bh=Math.round((float)bw*source.getHeight()/source.getWidth());
             Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
+            popup=LobbyVision.fixedPopup(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            if(popup!=null){out.add(popup);if(battle!=source)battle.recycle();return null;}
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             MatchPolicy.Control hero=MatchPolicy.get(entities,"PLAYER");
             List<MatchPolicy.Control> hazards=ThreatVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),hero,entities);
             if(battle!=source)battle.recycle();
             MatchPolicy.Control self=MatchPolicy.get(entities,"PLAYER");
             int[] player=self==null?null:new int[]{self.x()*384/source.getWidth(),self.y()*h/source.getHeight(),self.barWidth()};
+            // The calibrated profile is the normal fast path, not a secondary
+            // ring-search fallback. Avoid expensive repeated UI classification.
+            List<MatchPolicy.Control> fixed=new java.util.ArrayList<>(out);
+            fixed.addAll(entities);fixed.addAll(hazards);
+            if(HudControls.applyFixed(battlePixels,bw,bh,source.getWidth(),source.getHeight(),fixed)){
+                MatchPolicy.Control detected=MatchPolicy.get(fixed,"PLAYER","JUGADOR");
+                int[] fixedPlayer={detected.x()*384/source.getWidth(),detected.y()*h/source.getHeight(),detected.barWidth()};
+                out.clear();out.addAll(fixed);
+                if(!startup)out.addAll(UpgradeVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight()));
+                readMap(source,mapReader,out);v.terrain(fixedPlayer,source,out);
+                return new MotionTrace.Scene(v.rgb,v.w,v.h,fixedPlayer[0],fixedPlayer[1]);
+            }
             int[] stick=v.stickKnob();
             if(stick==null)stick=v.ring(.07,.28,.57,.94,Math.max(h/8,(int)(h*.23)));
             if(stick==null)stick=v.mobileStickAnchor();
@@ -241,7 +257,7 @@ final class HudVision {
                 }
             }
             // Retain independent observations even when control recognition fails.
-            if(stick==null && attack==null && player==null)return null;
+            // Do not stop before the calibrated HUD has a chance to recover a missed hero/control.
             out.addAll(entities);
             out.addAll(upgrades);
             out.addAll(heroSkills);
@@ -251,7 +267,12 @@ final class HudVision {
             if(player!=null)v.terrain(player,source,out);
             if(!mapRead)readMap(source,mapReader,out);
             addControls(source,out,h,stick,attack);
-            out.addAll(HudControls.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out));
+            if(!HudControls.applyFixed(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out))
+                out.addAll(HudControls.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),out));
+            else if(player==null){
+                MatchPolicy.Control recovered=MatchPolicy.get(out,"PLAYER","JUGADOR");
+                if(recovered!=null){player=new int[]{recovered.x()*384/source.getWidth(),recovered.y()*h/source.getHeight(),recovered.barWidth()};v.terrain(player,source,out);}
+            }
             return player==null?null:new MotionTrace.Scene(v.rgb,v.w,v.h,player[0],player[1]);
         } finally { if(b!=source)b.recycle(); }
     }
