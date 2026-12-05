@@ -45,7 +45,7 @@ final class SimulatedAgent {
     Rect towerLabel=null; String towerTeam="", mission="", motorReason="", teamStatus="";
     long towerSeen,visionAt,lastCapture,lastMotionCompleted,recallWatchUntil,missionUntil,captureMs,hudMs,decisionMs;
     int visionWidth,frameWidth=1000,frameHeight=500,captureRetries,enemies;
-    Object held; boolean awaitingFreshFrame,compatibleGestures;
+    Object held; boolean awaitingFreshFrame,compatibleGestures,verifiedRoom;
     MotionTrace.Scene currentScene;
     OnlinePolicy.Choice selected; Move menu; String message=""; long delay;long seq;
     SimulatedAgent(){learner.dyrroth.predictor=learner.brain.combatPrediction;navigation.world=learner.brain.world.spatial;learner.siege.world=learner.brain.world.spatial;}

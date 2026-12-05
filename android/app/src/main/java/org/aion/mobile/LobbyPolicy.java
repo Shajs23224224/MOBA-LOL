@@ -271,7 +271,7 @@ final class LobbyPolicy {
     Control entryControl(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)
             ||dismissControl(c,w,h)!=null||!(awaitingEntry(now)||acceptance(c)))return null;
-        if(has(c,"HUD/ROOM_SCREEN")){
+        if(has(c,"HUD/ROOM_SCREEN")||roomEvidence(c)){
             if(!acceptance(c))return null;
             return region(c,w,h,.30,.70,.20,.96,ENTRY);
         }
@@ -293,7 +293,7 @@ final class LobbyPolicy {
         return null;
     }
     private static boolean roomEvidence(List<Control> c){
-        return has(c,"HUD/ROOM_CARDS")||words(c,"NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","LISTA DE LA SALA","SALA DE RECLUTAMIENTO","RECRUITMENT LIST");
+        return has(c,"HUD/ROOM_CARDS")||words(c,"NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","LISTA DE LA SALA","SALA DE RECLUTAMIENTO","RECRUITMENT LIST","VINCULA TU CUENTA DE FACEBOOK","VINCULAR FACEBOOK");
     }
     private static boolean modeHeader(List<Control> c,Mode m,int h){
         for(Control x:c)if(x.y()>0&&x.y()<h*.19)
@@ -313,11 +313,11 @@ final class LobbyPolicy {
         if(has(c,"HUD/ROOM_SCREEN"))
             return region(c,w,h,.30,.45,.78,.89,"HUD/PROFILE_START");
         Control explicit=startButton(c,w,h);
-        if(explicit!=null)return explicit;
+        if(explicit!=null&&(!roomEvidence(c)||TouchGeometry.startZone(explicit.x(),explicit.y(),w,h)))return explicit;
         // Actual room header + independent room layout + actual measured gold button.
         // Do not rely on the stylized black text being recognized by OCR.
         if(!roomEvidence(c)||!modeHeader(c,mode,h)||liveHud(c))return null;
-        Control button=gold(c,w,h,.25,.54,.73,.93);
+        Control button=gold(c,w,h,.30,.45,.78,.89);
         return button!=null&&button.barWidth()>=w*.115&&button.barWidth()<=w*.25?button:null;
     }
     private static boolean modeVisible(List<Control> controls,Mode mode,int h){
@@ -544,7 +544,7 @@ final class LobbyPolicy {
         Control switcher=unique(c,w,h,MODE_MENU);
         Control roomStart=startButton(c,w,h);
         boolean expectedRoom=expectedRoom(c,h);
-        if(roomStart!=null && expectedRoom){
+        if(roomStart!=null && expectedRoom&&(!roomEvidence(c)||TouchGeometry.startZone(roomStart.x(),roomStart.y(),w,h))){
             phase=Phase.ROOM;
             return propose("Buscar partida",roomStart,now,w);
         }
@@ -555,7 +555,8 @@ final class LobbyPolicy {
             return waitFor("Inicio · esperando detectar el modo "+mode.title);
         }
         boolean selected=false;for(String label:mode.labels)if(has(c,"SELECTED/"+label,"MODO ACTUAL: "+label,"CURRENT MODE: "+label))selected=true;
-        if(room&&start==null&&(selected||modes==1&&visible==mode))start=gold(c,w,h,.20,.66,.72,.94);
+        if(room&&start==null&&(selected||modes==1&&visible==mode))start=gold(c,w,h,.30,.45,.78,.89);
+        if(start!=null&&roomEvidence(c)&&!TouchGeometry.startZone(start.x(),start.y(),w,h))start=null;
         if(selected&&start!=null){phase=Phase.ROOM;return propose("Buscar partida",start,now,w);}
         if(modes>=2)return propose("Elegir "+mode.title,desired,now,w);
         if(modes==1&&visible==mode&&start!=null){phase=Phase.ROOM;return propose("Buscar partida",start,now,w);}

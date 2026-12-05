@@ -179,7 +179,7 @@ final class HudVision {
             if(early.isEmpty())early=LobbyVision.fixedModeCards(v.rgb,v.w,v.h,sw,sh);
             if(early.isEmpty())early=LobbyVision.fixedRoomControls(v.rgb,v.w,v.h,sw,sh);
             if(early.isEmpty())early=LobbyVision.fixedDraftControls(v.rgb,v.w,v.h,sw,sh);
-            if(!early.isEmpty()){out.addAll(early);return null;}
+            if(!early.isEmpty()){out.clear();out.addAll(early);return null;}
             // Test the live profile before the slow generic close/ring scan.
             // At startup, low-resolution vision suffices for safe movement,
             // but never for a speculative attack or a loading screen.

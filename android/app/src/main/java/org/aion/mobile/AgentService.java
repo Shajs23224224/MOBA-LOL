@@ -56,6 +56,10 @@ public class AgentService extends AccessibilityService {
     private final Runnable tick=this::observe;
     private String target="";
     private int generation,frameWidth,frameHeight;
+    private boolean verifiedRoom;
+    private Point displaySize(){
+        Point p=new Point();getSystemService(android.view.WindowManager.class).getDefaultDisplay().getRealSize(p);return p;
+    }
     private TextRecognizer ocr;
     private long lastRead,missionUntil,lastCapture,lastScreenshotRequest,lastMotionCompleted,visionRecoveryUntil;
     private long captureMs,hudMs,decisionMs;
@@ -134,7 +138,7 @@ public class AgentService extends AccessibilityService {
     }
     private void processVision(Bitmap copy,List<MatchPolicy.Control> controls,int session){
         long now=SystemClock.uptimeMillis();
-        if(now-textAt<850)controls.addAll(ScreenSemantics.interpret(textLines,copy.getWidth(),copy.getHeight()));
+        if(MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null&&now-textAt<850)controls.addAll(ScreenSemantics.interpret(textLines,copy.getWidth(),copy.getHeight()));
         if(now-objectsAt<650)controls.addAll(objectSignals);
         java.io.File file=new java.io.File(getFilesDir(),YoloRuntime.FILE);
         final List<MatchPolicy.Control> raw=new ArrayList<>(controls);
@@ -243,7 +247,7 @@ public class AgentService extends AccessibilityService {
         if(learner!=null){message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · "+learner.brain.learning.status()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
             if(SystemClock.uptimeMillis()-lastAssessment>=1000){performanceStatus=assessment();lastAssessment=SystemClock.uptimeMillis();}}
         status=message+" · "+motionTrace.summary()+" · "+motorReason;lastObservation=status;
-        if(badge!=null)badge.setText("Detener AION");
+        if(badge!=null){String detail=motorReason.startsWith("Android aceptó")?"GESTO":motorReason.startsWith("Menú:")?"MENÚ":motorReason.startsWith("Bloqueado")?"BLOQUEADO":motorReason.startsWith("Error")?"ERROR":"VISIÓN";badge.setText("Detener AION · "+detail);}
     }
     private String assessment(){return learner.brain.learning.detail()+"\n"+learner.brain.performance.detail()+"\n"+learner.brain.performance.combatDetail()+"\n"+learner.brain.performance.categoryDetail();}
     private void showBadge(){
@@ -432,6 +436,7 @@ public class AgentService extends AccessibilityService {
         finally{if(session==generation&&learner!=null){try{learner.flushLearning();}catch(RuntimeException err){report("Aprendizaje pausado: "+err.getClass().getSimpleName());}finally{decisionMs=SystemClock.uptimeMillis()-started;}}}
     }
     private void decideFrame(List<MatchPolicy.Control> controls){
+        verifiedRoom=MatchPolicy.get(controls,"HUD/ROOM_SCREEN")!=null;
         if(!focused()){awaitClientFocus();return;}
         long now=SystemClock.uptimeMillis();
         int width=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels;
@@ -789,6 +794,12 @@ public class AgentService extends AccessibilityService {
         if(!focused()){copy.recycle();awaitClientFocus();return;}
         if(!hudInFlight.compareAndSet(false,true)){copy.recycle();later(80);return;}
         final int width=copy.getWidth(),height=copy.getHeight();
+        Point physical=displaySize();
+        if(!TouchGeometry.compatible(width,height,physical.x,physical.y)){copy.recycle();hudInFlight.set(false);later(160);return;}
+        for(int i=0;i<controls.size();i++){
+            var c=controls.get(i);
+            controls.set(i,new MatchPolicy.Control(c.label(),Math.round(TouchGeometry.map(c.x(),physical.x,width)),Math.round(TouchGeometry.map(c.y(),physical.y,height)),c.barWidth()));
+        }
         final long started=SystemClock.uptimeMillis(),operation=watch("HUD",1500);
         final MiniMapVision.HudReader reader=mapReader;
         final boolean startup=lastMotionCompleted==0||!lobby.inPlay();
@@ -812,7 +823,7 @@ public class AgentService extends AccessibilityService {
         // During a continued stroke the knob may be displaced or invisible.
         // Preserve its original confirmed centre only with fresh match evidence.
         if(MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null)
-            MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
+            if(held!=null){Point size=displaySize();MotorIntent.stabilizeAnchor(controls,true,lobby.inPlay(),Math.round(TouchGeometry.map(originX,size.x,frameWidth)),Math.round(TouchGeometry.map(originY,size.y,frameHeight)),frameWidth,frameHeight);}
         if(MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null&&SystemClock.uptimeMillis()-textAt<650){
             for(ScreenSemantics.Line line:textLines){
                 String label=MatchPolicy.normalize(line.text());
@@ -1056,6 +1067,11 @@ public class AgentService extends AccessibilityService {
     private void actLobby(MatchPolicy.Move move){
         if(!focused()){awaitClientFocus();return;}
         final int session=generation;
+        Point size=displaySize();
+        int fw=frameWidth>0?frameWidth:size.x,fh=frameHeight>0?frameHeight:size.y;
+        if(!TouchGeometry.compatible(fw,fh,size.x,size.y)||!TouchGeometry.lobbyAllowed(move,fw,fh,verifiedRoom)){
+            motorReason="Bloqueado: gesto fuera de zona "+move.name();report(motorReason);later(180);return;
+        }
         if(move.name().equals("Cerrar aviso")&&!move.control().label().equals("HUD/PROFILE_CLOSE")){
             AccessibilityNodeInfo root=getRootInActiveWindow();
             boolean clicked=false;
@@ -1064,13 +1080,17 @@ public class AgentService extends AccessibilityService {
             if(clicked){lobby.completed(move,SystemClock.uptimeMillis());motorReason="Panel: clic de accesibilidad enviado";report(lobby.status());later(160);return;}
         }
         if(!canGesture()){motorReason="Servicio sin permiso de gestos";report(motorReason);later(1000);return;}
-        Path path=new Path();path.moveTo(move.control().x(),move.control().y());
+        float tx=TouchGeometry.map(move.control().x(),fw,size.x),ty=TouchGeometry.map(move.control().y(),fh,size.y);
+        // The MLBB start button is the exact center of its calibrated gold rectangle.
+        if(move.name().equals("Buscar partida")){
+            tx=size.x*578f/1536;ty=size.y*575f/691;
+        }
+        Path path=new Path();path.moveTo(tx,ty);
         if(move.name().equals(LobbyPolicy.SEARCH_ROSTER)){
-            int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
-            path.lineTo(move.control().x(),move.control().y()+move.dy()*height);
+            path.lineTo(tx,TouchGeometry.map(ty+move.dy()*size.y,size.y,size.y));
         }
         GestureDescription gesture=new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,move.duration())).build();
-        motorReason="Menú: "+move.name()+" en "+move.control().x()+","+move.control().y();
+        motorReason="Menú: "+move.name()+" en "+Math.round(tx)+","+Math.round(ty)+" · pantalla "+size.x+"×"+size.y;
         report(lobby.status());
         final long operation=watch("gesto menú",move.duration()+1200L);
         try{
@@ -1144,8 +1164,10 @@ public class AgentService extends AccessibilityService {
         if(!focused()){awaitClientFocus();return;}
         if(!canGesture()){motorReason="Servicio sin permiso de gestos";report(motorReason);later(1000);return;}
         final int session=generation;
-        int sw=frameWidth>0?frameWidth:getResources().getDisplayMetrics().widthPixels,sh=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
-        float x=Math.max(1,Math.min(sw-2,m.control().x())),y=Math.max(1,Math.min(sh-2,m.control().y()));
+        Point size=displaySize();
+        int sw=size.x,sh=size.y,fw=frameWidth>0?frameWidth:sw,fh=frameHeight>0?frameHeight:sh;
+        if(!TouchGeometry.compatible(fw,fh,sw,sh)){releaseStick();motorReason="Bloqueado: orientación de pantalla cambió";report(motorReason);later(150);return;}
+        float x=TouchGeometry.map(m.control().x(),fw,sw),y=TouchGeometry.map(m.control().y(),fh,sh);
         boolean stick=m.control().label().matches("JOYSTICK|MOVIMIENTO|MOVEMENT JOYSTICK");
         float radius=Math.min(sw,sh)*(stick?.155f:m.name().startsWith("Dyrroth")?.12f:.07f);
         GestureDescription.Builder builder=new GestureDescription.Builder();
@@ -1184,7 +1206,7 @@ public class AgentService extends AccessibilityService {
                 stagedStart=new GestureDescription.StrokeDescription(path,0,ramp,true);
                 held=stagedStart;builder.addStroke(stagedStart);
             }else if(!gestureBackend.continuous()){
-                for(float[] point:MotorIntent.holdTail(endX,endY,endX-previousX,endY-previousY,command.durationMs(),gestureBackend.tailAmplitude()))
+                if(!gestureBackend.directSwipe())for(float[] point:MotorIntent.holdTail(endX,endY,endX-previousX,endY-previousY,command.durationMs(),gestureBackend.tailAmplitude()))
                     path.lineTo(Math.max(1,Math.min(sw-2,point[0])),Math.max(1,Math.min(sh-2,point[1])));
                 held=null;builder.addStroke(new GestureDescription.StrokeDescription(path,0,command.durationMs(),false));
             }else if(held!=null&&Math.hypot(endX-previousX,endY-previousY)<2){
@@ -1208,7 +1230,7 @@ public class AgentService extends AccessibilityService {
                 // Drivers that reject continuations still get a concurrent two-finger
                 // gesture. This mode is explicitly not a physically continuous pointer.
                 var anchor=MatchPolicy.get(controls,"JOYSTICK","MOVIMIENTO","MOVEMENT JOYSTICK");
-                originX=anchor.x();originY=anchor.y();
+                originX=TouchGeometry.map(anchor.x(),fw,sw);originY=TouchGeometry.map(anchor.y(),fh,sh);
                 float stickRadius=Math.min(sw,sh)*.155f;
                 endX=Math.max(1,Math.min(sw-2,originX+motor.headingX()*stickRadius));
                 endY=Math.max(1,Math.min(sh-2,originY+motor.headingY()*stickRadius));

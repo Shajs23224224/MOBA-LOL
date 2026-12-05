@@ -259,10 +259,24 @@ final class LobbyVision {
         return found>=3;
     }
 
+    // Full or partly filled rooms retain the blue vertical seat panels;
+    // unlike the question-mark detector this does not require empty seats.
+    private static boolean roomColumns(int[] px,int w,int h){
+        int panels=0;
+        for(int i=0;i<5;i++){
+            double cx=.159+i*.109;
+            double body=palette(px,w,h,cx-.025,cx+.025,.34,.49,false);
+            double shoulder=palette(px,w,h,cx-.041,cx-.028,.17,.34,false);
+            if(body>.80&&shoulder>.75)panels++;
+        }
+        return panels>=4&&palette(px,w,h,.70,.99,.17,.67,false)>.84
+            &&palette(px,w,h,.14,.63,.12,.16,false)>.85;
+    }
     // Current five-player room, independent of OCR. A visible gold
     // button must occupy the exact lower-left-centre slot, never Facebook.
     static List<Control> fixedRoomControls(int[] px,int w,int h,int sw,int sh){
-        if(!roomCards(px,w,h)||palette(px,w,h,.82,.94,.29,.58,false)<.80
+        if(w<200||h<90||px.length!=w*h)return List.of();
+        if(!(roomCards(px,w,h)||roomColumns(px,w,h))||palette(px,w,h,.82,.94,.29,.58,false)<.80
             ||palette(px,w,h,.12,.62,.03,.13,false)<.72)return List.of();
         List<Control> out=new ArrayList<>();
         out.add(new Control("HUD/ROOM_SCREEN",sw*2/5,sh/3));

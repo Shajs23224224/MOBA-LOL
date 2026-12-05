@@ -37,11 +37,11 @@ final class GestureBackend {
         if(combat&&continuous())return Math.max(320,Math.min(420,planned));
         if(safe&&!continuous()){
             if(mode==Mode.FINITE_RECOVERY)return switch(profile()){
-                case 1 -> Math.max(450,Math.min(650,planned));
-                case 2 -> Math.max(650,Math.min(850,planned));
-                default -> Math.max(950,Math.min(1150,planned));
+                case 1 -> 580;
+                case 2 -> 800;
+                default -> 400;
             };
-            return Math.max(950,Math.min(1350,planned));
+            return 420;
         }
         return Math.max(320,Math.min(continuous()?700:850,planned));
     }
@@ -56,6 +56,7 @@ final class GestureBackend {
     // unverified continuation. Try the split probe only after measured
     // stationarity and never after Android has rejected a gesture.
     boolean stagedProbe(){return mode==Mode.FINITE_RECOVERY&&profile()==2&&failures==0;}
+    boolean directSwipe(){return mode==Mode.FINITE_PROBE||mode==Mode.FINITE_RECOVERY&&profile()==0;}
     int rampDuration(int duration){return Math.max(90,Math.min(140,duration/3));}
     float tailAmplitude(){return mode==Mode.FINITE_RECOVERY&&profile()==1?2f:4f;}
     String status(){return mode+" · perfil "+profile()+" · fallos "+failures+" · quieto "+stationary;}
