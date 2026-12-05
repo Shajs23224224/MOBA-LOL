@@ -109,6 +109,32 @@ final class LobbySequenceProbe {
         Move accepted=retry.plan(reread,31500,W,H);
         check(accepted!=null&&accepted.name().equals("Aceptar partida")&&accepted.control().y()==182,"slow OCR and spelling variants share confirmed intent");
         retry.completed(accepted,31600);
+        // Reproduction of the December room: dark player slots, gold start
+        // button, title; full screen OCR omits the start label.
+        int rw=384,rh=173;int[] roomPixels=new int[rw*rh];Arrays.fill(roomPixels,0xff308bdc);
+        for(int i=0;i<4;i++){
+            int x=(int)(rw*(.268+i*.109));
+            for(int y=42;y<56;y++)for(int j=x-7;j<=x+7;j++)roomPixels[y*rw+j]=0xff132e48;
+        }
+        for(int y=136;y<151;y++)for(int x=116;x<175;x++)roomPixels[y*rw+x]=0xffffd635;
+        var observedRoom=LobbyVision.scan(roomPixels,rw,rh,W,H);
+        check(get(observedRoom,"HUD/ROOM_CARDS")!=null&&get(observedRoom,"HUD/LOBBY_GOLD")!=null,"independent visual room and measured start");
+        var realRoom=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        check(realRoom.needsRoomHeader(observedRoom,W,H),"missing header recovered by targeted OCR");
+        observedRoom.add(c("Clasificatoria",322,35));observedRoom.add(c("No hay amigos en linea",1250,125));
+        check(realRoom.priorityMenu(observedRoom,1000,W,H),"visual start overrides slow OCR and entry crop");
+        var visualStart=step(realRoom,observedRoom,1000,"Buscar partida");
+        check(visualStart.control().x()>W*.30&&visualStart.control().x()<W*.45,"measured start button");
+        step(realRoom,observedRoom,7500,"Buscar partida");
+        step(realRoom,observedRoom,14000,"Buscar partida");
+        wait(realRoom,observedRoom,20000,"retry cooldown after three failed starts");
+        step(realRoom,observedRoom,31000,"Buscar partida");
+        var activeQueue=new ArrayList<>(observedRoom);activeQueue.add(c("Buscando partida 00:08",760,170));
+        wait(realRoom,activeQueue,50000,"never tap underlying room with visible queue");
+        activeQueue.add(c("Entrar",768,450));activeQueue.add(c("Partida encontrada",768,200));
+        step(realRoom,activeQueue,51000,"Aceptar partida");
+        var wrongVisual=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        check(!wrongVisual.priorityMenu(observedRoom,1000,W,H),"do not start another mode");
         var wrongMode=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         check(!wrongMode.priorityMenu(list(c("Clásica 5v5",320,35),c("Comenzar juego",579,575)),1000,W,H),"wrong mode not started");
         var draftSearch=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);

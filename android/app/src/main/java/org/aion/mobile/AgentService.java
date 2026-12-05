@@ -861,6 +861,9 @@ public class AgentService extends AccessibilityService {
             if(lobby.priorityMenu(controls,entryNow,w,h)){
                 copy.recycle();decide(controls);return;
             }
+            if(lobby.needsRoomHeader(controls,w,h)){
+                readRoomHeader(copy,controls,session);return;
+            }
             if(lobby.refineEntry(controls,entryNow,w,h)){
                 readEntryDialog(copy,controls,session);return;
             }
@@ -921,6 +924,27 @@ public class AgentService extends AccessibilityService {
                 }
                 copy.recycle();decide(controls);
             });
+        });
+    }
+    private void readRoomHeader(Bitmap copy,List<MatchPolicy.Control> controls,int session){
+        // The room title may be lost in a busy screenshot. Read only the
+        // upper left title, keeping its real coordinates, not a guessed tap.
+        int w=copy.getWidth(),h=copy.getHeight();
+        int left=(int)(w*.10),right=(int)(w*.37),top=0,bottom=(int)(h*.14);
+        Bitmap crop=Bitmap.createBitmap(copy,left,top,right-left,bottom-top);
+        int cw=crop.getWidth(),ch=crop.getHeight(),dw=Math.min(1100,cw*3),dh=Math.max(1,Math.round(ch*(dw/(float)cw)));
+        Bitmap big=Bitmap.createScaledBitmap(crop,dw,dh,true);
+        if(crop!=copy&&crop!=big)crop.recycle();
+        if(copy!=big)copy.recycle();
+        final long op=watch("OCR título de sala",1800);
+        ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(task->{
+            big.recycle();if(!done(op,session))return;
+            if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
+                Rect r=line.getBoundingBox();if(r==null)continue;
+                String label=MatchPolicy.normalize(line.getText()).replaceAll("^[^A-Z0-9]+|[^A-Z0-9]+$","");
+                if(!label.isEmpty())controls.add(new MatchPolicy.Control(label,left+Math.round(r.centerX()*cw/(float)dw),top+Math.round(r.centerY()*ch/(float)dh)));
+            }
+            decide(controls);
         });
     }
     private void readEntryDialog(Bitmap copy,List<MatchPolicy.Control> controls,int session){

@@ -138,11 +138,38 @@ final class LobbyVision {
         return new Control(best.panel?"HUD/PANEL_CLOSE_X":"HUD/CLOSE_X",best.x*sw/w,best.y*sh/h);
     }
 
+    // The room has four evenly spaced dark invitation tiles on tall blue
+    // cards. This is independent of the decorative gold start button/OCR.
+    static boolean roomCards(int[] px,int w,int h){
+        if(w<200||h<90||px.length!=w*h)return false;
+        int found=0;
+        for(int slot=0;slot<4;slot++){
+            double cx=.268+slot*.109;
+            int dark=0,blue=0,total=0;
+            for(int y=(int)(h*.245);y<(int)(h*.32);y++)
+                for(int x=(int)(w*(cx-.015));x<(int)(w*(cx+.015));x++){
+                    int c=px[y*w+x],r=c>>16&255,g=c>>8&255,b=c&255;
+                    if(r<65&&g<100&&b<135&&b>g+12&&g>r+10)dark++;
+                    total++;
+                }
+            int around=0;
+            for(int y=(int)(h*.35);y<(int)(h*.49);y++)
+                for(int x=(int)(w*(cx-.028));x<(int)(w*(cx+.028));x++){
+                    int c=px[y*w+x],r=c>>16&255,g=c>>8&255,b=c&255;
+                    if(b>125&&b>g+35&&g>r+30)blue++;
+                    around++;
+                }
+            if(total>0&&around>0&&dark>=total*.48&&blue>=around*.70)found++;
+        }
+        return found>=3;
+    }
+
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
         Control close=closeIcon(px,w,h,sw,sh);
         if(close!=null)out.add(close);
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));
+        if(roomCards(px,w,h))out.add(new Control("HUD/ROOM_CARDS",sw*2/5,sh/3));
         for(int kind=0;kind<2;kind++){
         boolean[] used=new boolean[px.length];int[] q=new int[px.length];
         for(int y=(int)(h*.70);y<h-1;y++)for(int x=1;x<w-1;x++){

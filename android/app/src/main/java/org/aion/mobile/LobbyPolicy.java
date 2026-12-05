@@ -153,7 +153,7 @@ final class LobbyPolicy {
         return modes>=2||modes>=1&&words(c,"CARA A CARA","VISION GENERAL DEL CAMPO","TUTORIAL");
     }
     static boolean strongMenu(List<Control> c){
-        return selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
+        return has(c,"HUD/ROOM_CARDS")&&has(c,"HUD/LOBBY_GOLD")||selector(c)||acceptance(c)||draft(c)||has(c,BAN)||has(c,QUEUE)||result(c)||loading(c)||home(c)||c.stream().anyMatch(x->continuePrompt(x.label()))
             ||has(c,"COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZARJUEGO","COMENZAR JUEG0","COMENZAR PARTIDA","START GAME")
             ||has(c,START)&&Arrays.stream(Mode.values()).anyMatch(m->has(c,m.labels));
     }
@@ -264,7 +264,12 @@ final class LobbyPolicy {
         return region(c,w,h,.12,.88,.20,.98,ENTRY);
     }
     private static Control startButton(List<Control> c,int w,int h){
-        Control exact=region(c,w,h,.10,.98,.45,.99,"COMENZAR JUEGO","COMENZAR EL JUEGO",
+        List<Control> normalized=new ArrayList<>(c);
+        for(Control x:c){
+            String trimmed=x.label().replaceAll("^[^A-Z0-9]+|[^A-Z0-9]+$","");
+            if(!trimmed.equals(x.label())&&Arrays.asList(START).contains(trimmed))normalized.add(new Control(trimmed,x.x(),x.y(),x.barWidth()));
+        }
+        Control exact=region(normalized,w,h,.10,.98,.45,.99,"COMENZAR JUEGO","COMENZAR EL JUEGO",
             "COMENZAR PARTIDA","COMENZAR JUEG0","COMENZARJUEGO","COMENZAR EL JUEG0","COMENZAR A JUGAR","INICIAR PARTIDA","START GAME","START MATCH");
         if(exact!=null)return exact;
         Control verb=region(c,w,h,.10,.98,.45,.99,"COMENZAR");
@@ -273,8 +278,34 @@ final class LobbyPolicy {
             return new Control("COMENZAR JUEGO",(verb.x()+game.x())/2,(verb.y()+game.y())/2);
         return null;
     }
+    private static boolean roomEvidence(List<Control> c){
+        return has(c,"HUD/ROOM_CARDS")||words(c,"NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","LISTA DE LA SALA","SALA DE RECLUTAMIENTO","RECRUITMENT LIST");
+    }
+    private static boolean modeHeader(List<Control> c,Mode m,int h){
+        for(Control x:c)if(x.y()>0&&x.y()<h*.19)
+            for(String name:m.labels)
+                if(x.label().replaceAll("^[^A-Z0-9]+|[^A-Z0-9]+$","").matches(java.util.regex.Pattern.quote(name)+"( (5V5|5 VS 5|FLEXIBLE( 5V5)?|MATCH|MODE))?"))return true;
+        return false;
+    }
+    boolean needsRoomHeader(List<Control> c,int w,int h){
+        if(mode==Mode.MANUAL||!has(c,"HUD/ROOM_CARDS")||gold(c,w,h,.25,.54,.73,.93)==null
+            ||dismissControl(c,w,h)!=null||queueVisible(c)||acceptance(c)||draft(c)||loading(c)||result(c))return false;
+        for(Mode m:Mode.values())if(modeHeader(c,m,h))return false;
+        return true;
+    }
+    private Control roomStart(List<Control> c,int w,int h){
+        if(!expectedRoom(c,h)||queueVisible(c)||acceptance(c)||draft(c)||loading(c)||result(c)
+            ||has(c,BAN)||dismissControl(c,w,h)!=null)return null;
+        Control explicit=startButton(c,w,h);
+        if(explicit!=null)return explicit;
+        // Actual room header + independent room layout + actual measured gold button.
+        // Do not rely on the stylized black text being recognized by OCR.
+        if(!roomEvidence(c)||!modeHeader(c,mode,h)||liveHud(c))return null;
+        Control button=gold(c,w,h,.25,.54,.73,.93);
+        return button!=null&&button.barWidth()>=w*.115&&button.barWidth()<=w*.25?button:null;
+    }
     private static boolean modeVisible(List<Control> controls,Mode mode,int h){
-        if(has(controls,mode.labels))return true;
+        if(has(controls,mode.labels)||modeHeader(controls,mode,h))return true;
         for(Control c:controls)if(c.y()>0&&c.y()<h*.20)
             for(String name:mode.labels)
                 if(c.label().matches(java.util.regex.Pattern.quote(name)+" (5V5|5 VS 5|FLEXIBLE( 5V5)?|MATCH|MODE)"))return true;
@@ -290,15 +321,15 @@ final class LobbyPolicy {
             ||has(c,"CANCELAR BUSQUEDA","CANCEL MATCHMAKING","RECHAZAR","DECLINE","REJECT","RECHAZAR PARTIDA");
     }
     private boolean retryStart(List<Control> c,long now,int w,int h){
-        return phase==Phase.QUEUE&&now-queuedAt>=5000&&startAttempts<3&&
+        return phase==Phase.QUEUE&&now-queuedAt>=5000&&(startAttempts<3||roomEvidence(c)&&now-queuedAt>=15000)&&
             !queueVisible(c)&&!acceptance(c)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
             &&dismissControl(c,w,h)==null&&entryControl(c,now,w,h)==null&&expectedRoom(c,h)
-            &&startButton(c,w,h)!=null;
+            &&roomStart(c,w,h)!=null;
     }
     boolean priorityMenu(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)||dismissControl(c,w,h)!=null)return false;
         return entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
-            ||phase!=Phase.QUEUE&&startButton(c,w,h)!=null&&expectedRoom(c,h)&&!acceptance(c);
+            ||phase!=Phase.QUEUE&&roomStart(c,w,h)!=null;
     }
     boolean refineEntry(List<Control> c,long now,int w,int h){
         return awaitingEntry(now)&&!retryStart(c,now,w,h)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
@@ -326,7 +357,7 @@ final class LobbyPolicy {
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);
-        boolean room=has(c,START)||words(c,"CLASIFICATORIA FLEXIBLE","NO HAY AMIGOS EN LINEA","NO FRIENDS ONLINE","JUEGA 2 PARTIDA");
+        boolean room=has(c,START)||roomEvidence(c)||words(c,"CLASIFICATORIA FLEXIBLE","JUEGA 2 PARTIDA");
         // Prioritize the queued entry dialog even when the lobby remains visible
         // behind it. A successful gesture is not proof the dialog disappeared:
         // two new observations allow bounded retries until draft/loading.
@@ -425,10 +456,12 @@ final class LobbyPolicy {
         // An underlying home or mode screen must not overwrite the queue while
         // waiting for the match-found dialog OCR.
         if(phase==Phase.QUEUE&&now-queuedAt<300000){
-            if(retryStart(c,now,w,h))return propose("Buscar partida",startButton(c,w,h),now,w);
+            if(retryStart(c,now,w,h))return propose("Buscar partida",roomStart(c,w,h),now,w);
             return waitFor("Emparejando · buscando Entrar");
         }
         if(phase==Phase.QUEUE&&now-queuedAt>=300000){startAttempts=0;phase=Phase.ROOM;}
+        Control verifiedRoomStart=roomStart(c,w,h);
+        if(verifiedRoomStart!=null){phase=Phase.ROOM;return propose("Buscar partida",verifiedRoomStart,now,w);}
         if(isSelector){
             phase=Phase.HOME;queuedAt=-100000;
             // The selector offers modes, so only a confirmed label for the configured mode is actionable.

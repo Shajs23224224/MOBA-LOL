@@ -173,6 +173,12 @@ final class HudVision {
         try {
             HudVision v=new HudVision(b);
             out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,source.getWidth(),source.getHeight()));
+            // Verified room geometry is enough to route this frame to menu OCR.
+            // Do not run enemy, minimap or combat-ring scans on a room screen.
+            if(MatchPolicy.get(out,"HUD/ROOM_CARDS")!=null&&out.stream().anyMatch(c->c.label().equals("HUD/LOBBY_GOLD")
+                &&c.x()>source.getWidth()*.25&&c.x()<source.getWidth()*.54
+                &&c.y()>source.getHeight()*.73&&c.y()<source.getHeight()*.93
+                &&c.barWidth()>source.getWidth()*.115&&c.barWidth()<source.getWidth()*.25))return null;
             int bw=Math.min(768,source.getWidth()),bh=Math.round((float)bw*source.getHeight()/source.getWidth());
             Bitmap battle=Bitmap.createScaledBitmap(source,bw,bh,true);
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
