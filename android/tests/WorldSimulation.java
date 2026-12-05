@@ -66,7 +66,24 @@ final class WorldSimulation {
         if(label.equals("spawn_mapless")&&a.motionTrace.verified()==0)throw new AssertionError("scene displacement not verified");
         System.out.printf(Locale.ROOT,"RESULT %s frames=%d first=%d moves=%d basic=%d skills=%d idle=%d consecutiveIdle=%d noDisplacement=%d path=%.1f net=%.1f enemyHp=%d killTick=%d visible=%d verified=%d stationary=%d learned=%d computeMeanMs=%.3f actions=%s%n",label,frames,first,swipes,attacks,skills,idle,maxIdle,zero,path,Math.hypot(x-170,y-830),ehp,kill,visible,a.motionTrace.verified(),a.motionTrace.stationary(),a.learner.brain.learning.verified(),nanos/1e6/frames,actions);
     }
+    static void overlayRecovery(){
+        var a=new SimulatedAgent();a.lockHero();
+        long[] cool=new long[4];
+        var battle=frame(170,830,90,true,true,300,700,0,2000,cool,7);
+        var first=a.frame(battle,2000,25);
+        if(!SimulatedAgent.isStick(first))throw new AssertionError("initial joystick absent");
+        a.complete(2000+first.move().duration(),true);
+        var overlay=new ArrayList<>(battle);
+        overlay.add(new Control("HUD/MODAL_CLOSE_X",910,80));
+        if(a.frame(overlay,4000,25)!=null||a.menu!=null)throw new AssertionError("first overlay observation must suspend gameplay");
+        if(a.frame(overlay,4400,25)!=null||a.menu==null||!a.menu.name().equals("Cerrar aviso"))throw new AssertionError("confirmed overlay must close before combat");
+        if(a.prefetchClears!=2)throw new AssertionError("discard prefetched pre-overlay frames");
+        var resumed=a.frame(battle,5000,25);
+        if(!SimulatedAgent.isStick(resumed)||!a.lobby.inPlay())throw new AssertionError("resume same battle after dismissal");
+        System.out.println("Overlay: confirmed close, stale prefetch discarded, same battle resumed");
+    }
     public static void main(String[] args){
+        overlayRecovery();
         run("spawn_full_map",true,true,false,false,false,50);
         run("spawn_mapless",false,true,false,false,false,50);
         run("combat_1v1",true,true,false,true,false,80);
@@ -78,3 +95,4 @@ final class WorldSimulation {
         run("profile_recovery",true,true,false,false,false,20);
     }
 }
+

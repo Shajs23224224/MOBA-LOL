@@ -53,6 +53,8 @@ final class SimulatedAgent {
     void later(long ms){delay=ms;}
     void requestFreshFrame(long now){captureRetries++;report("Reobservando HUD sin inferencia opcional");later(40);}
     void releaseStick(){held=null;motor.reset();}
+    int prefetchClears;
+    void clearPrefetch(){prefetchClears++;}
     void actLobby(Move m){menu=m;lobby.completed(m,SystemClock.time+90);}
     void act(OnlinePolicy.Choice c,List<Control> controls,long now){
         if(!MotorIntent.freshForMovement(SystemClock.time-lastCapture)||(TargetSafety.offensive(c)||c.arm().startsWith("hud/"))&&!MotorIntent.freshForAttack(SystemClock.time-lastCapture)){report("stale screenshot");return;}
@@ -86,3 +88,4 @@ final class SimulatedAgent {
     void lockHero(){lobby.completed(new Move("Buscar partida",new Control("COMENZAR JUEGO",500,420),0,0,90),100);lobby.completed(new Move("Aceptar partida",new Control("ENTRAR",500,340),0,0,90),200);lobby.completed(new Move("Confirmar Dyrroth",new Control("FIJAR",900,420),0,0,90),300);}
 '''
 out=Path(sys.argv[1]);out.write_text(head+decide+retain+'}\n')
+
