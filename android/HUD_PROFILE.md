@@ -1,4 +1,4 @@
-# AION — perfil fijo del Galaxy A21s (0.47.9)
+# AION — perfil fijo del Galaxy A21s (0.48.0)
 
 Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
 con origen en la esquina superior izquierda; se escalan para la resolución de
@@ -38,3 +38,8 @@ observados en el juego, no sólo de los callbacks de Android.
 
 - Comenzar Juego: (578, 575), centro fijo del botón dorado. Se valida la sala mediante tarjetas de invitación y fondo azul, el modo solicitado y el botón activo.
 - Ignorar botones sociales, Facebook y texto OCR fuera del botón. Si desaparece, esperar al emparejamiento. Conservar la detección prioritaria de Entrar.
+
+## Fijar y salida de base (0.48.0)
+
+- Fijar: (1340, 656), sólo si la vista previa identifica Dyrroth y se confirma el botón dorado. OCR localizado en el nombre, antes de OCR general.
+- En base segura, el primer gesto utiliza el HUD de 384 px, mapa, vida y corredores, antes de inferencias opcionales. No se amplía la antigüedad máxima de la captura.

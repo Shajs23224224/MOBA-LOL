@@ -91,7 +91,7 @@ final class Navigation {
             // No route is claimed. A short, movement-only probe uses the known
             // analog and live hero. Without measured progress vary the heading;
             // never override explicit bad terrain, danger or a low health state.
-            if(!LobbyPolicy.liveHud(controls)||!LobbyPolicy.localHud(controls)||hp.barWidth()<55)return null;
+            if(!LobbyPolicy.liveHud(controls)||!LobbyPolicy.localHud(controls)||hp==null||hp.barWidth()<55)return null;
             int preferred=haveHeading?MapOrientation.heading(lastHeadingX,lastHeadingY):MapOrientation.heading(.707f,-.707f);
             if(uncertainProbes>0&&uncertainProbes%2==0)preferred=(preferred+4*side+16)%16;
             for(int j=0;j<16;j++){
@@ -202,3 +202,4 @@ final class Navigation {
         return new OnlinePolicy.Choice(step,edge&&!emergency?"nav/recover":choice.arm(),state);
     }
 }
+

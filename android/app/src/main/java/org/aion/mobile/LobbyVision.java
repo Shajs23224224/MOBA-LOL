@@ -277,6 +277,31 @@ final class LobbyVision {
         }
         return out;
     }
+    // Dyrroth preview has four vertically arranged purple skill discs, a
+    // dark roster on the right and an active gold Fijar bar beneath it.
+    // The actual name must still be confirmed by targeted OCR.
+    static List<Control> fixedDraftControls(int[] px,int w,int h,int sw,int sh){
+        if(w<200||h<90||px.length!=w*h)return List.of();
+        int discs=0;
+        for(double cy:new double[]{.44,.555,.672,.789}){
+            int count=0,total=0;
+            for(int y=(int)(h*(cy-.018));y<h*(cy+.018);y++)
+                for(int x=(int)(w*.21);x<w*.23;x++){
+                    int p=px[y*w+x],r=p>>16&255,g=p>>8&255,b=p&255;
+                    if(b>g+25&&r>g+12&&b>80)count++;total++;
+                }
+            if(total>0&&count>=total*.52)discs++;
+        }
+        if(discs<3||palette(px,w,h,.80,.87,.015,.06,false)<.18)return List.of();
+        int n=0,goldCount=0,dark=0,roster=0;
+        for(int y=(int)(h*.925);y<h*.975;y++)
+            for(int x=(int)(w*.81);x<w*.935;x++){if(gold(px[y*w+x]))goldCount++;n++;}
+        for(int y=(int)(h*.10);y<h*.84;y+=2)
+            for(int x=(int)(w*.79);x<w*.99;x+=2){if(light(px[y*w+x])<100)dark++;roster++;}
+        if(n==0||goldCount<n*.75||roster==0||dark<roster*.65)return List.of();
+        return List.of(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2),
+            new Control("HUD/PROFILE_LOCK",Math.round(sw*1340f/1536),Math.round(sh*656f/691),100));
+    }
     static List<Control> scan(int[] px,int w,int h,int sw,int sh){
         var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
         List<Control> entry=fixedEntryControls(px,w,h,sw,sh);
@@ -285,6 +310,8 @@ final class LobbyVision {
         if(!fixed.isEmpty())return fixed;
         List<Control> room=fixedRoomControls(px,w,h,sw,sh);
         if(!room.isEmpty())return room;
+        List<Control> draft=fixedDraftControls(px,w,h,sw,sh);
+        if(!draft.isEmpty())return draft;
         Control close=closeIcon(px,w,h,sw,sh);
         if(close!=null)out.add(close);
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));

@@ -82,7 +82,29 @@ final class WorldSimulation {
         if(!SimulatedAgent.isStick(resumed)||!a.lobby.inPlay())throw new AssertionError("resume same battle after dismissal");
         System.out.println("Overlay: confirmed close, stale prefetch discarded, same battle resumed");
     }
-    public static void main(String[] args){
+    // Optional real capture regression: derive controls from pixels, terrain,
+    // map and the actual decision method; never bundle the person's capture.
+    static void realCapture(String file)throws Exception{
+        var img=javax.imageio.ImageIO.read(new java.io.File(file));
+        int sw=img.getWidth(),sh=img.getHeight(),w=384,h=Math.round(w*sh/(float)sw);
+        var small=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var g=small.createGraphics();g.drawImage(img,0,0,w,h,null);g.dispose();
+        int[] px=small.getRGB(0,0,w,h,null,0,w);
+        var c=BattleVision.scan(px,w,h,sw,sh);
+        Control hero=get(c,"PLAYER");if(hero==null||!HudControls.applyFixed(px,w,h,sw,sh,c))throw new AssertionError("real HUD recognition");
+        c.addAll(ThreatVision.scan(px,w,h,sw,sh,hero,c));
+        int mw=(int)(sh*.50),mh=(int)(sh*.41);
+        c.addAll(new MiniMapVision.HudReader().read(img.getRGB(0,0,mw,mh,null,0,mw),mw,mh,sh));
+        c.addAll(Navigation.terrain(px,w,h,hero.x()*w/sw,hero.y()*h/sh+h/8));
+        if(!MiniMapVision.safeSpawn(c))throw new AssertionError("real safe spawn");
+        var a=new SimulatedAgent();a.lockHero();a.frameWidth=sw;a.frameHeight=sh;
+        var action=a.frame(c,2000,25);
+        if(!SimulatedAgent.isStick(action)||action.move().control().x()!=Math.round(sw*303f/1536)||action.move().duration()<400)
+            throw new AssertionError("real capture did not produce sustained joystick: "+action);
+        System.out.println("Real screenshot: "+action.move());
+    }
+    public static void main(String[] args)throws Exception{
+        if(args.length>0)realCapture(args[0]);
         overlayRecovery();
         run("spawn_full_map",true,true,false,false,false,50);
         run("spawn_mapless",false,true,false,false,false,50);

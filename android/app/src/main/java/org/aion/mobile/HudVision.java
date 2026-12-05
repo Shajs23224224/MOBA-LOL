@@ -174,8 +174,35 @@ final class HudVision {
             HudVision v=new HudVision(b);
             MatchPolicy.Control popup=LobbyVision.fixedPopup(v.rgb,v.w,v.h,source.getWidth(),source.getHeight());
             if(popup!=null){out.add(popup);return null;}
-            out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,source.getWidth(),source.getHeight()));
-            if(MatchPolicy.get(out,"HUD/PROFILE_RANKED","HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null)return null;
+            int sw=source.getWidth(),sh=source.getHeight();
+            List<MatchPolicy.Control> early=LobbyVision.fixedEntryControls(v.rgb,v.w,v.h,sw,sh);
+            if(early.isEmpty())early=LobbyVision.fixedModeCards(v.rgb,v.w,v.h,sw,sh);
+            if(early.isEmpty())early=LobbyVision.fixedRoomControls(v.rgb,v.w,v.h,sw,sh);
+            if(early.isEmpty())early=LobbyVision.fixedDraftControls(v.rgb,v.w,v.h,sw,sh);
+            if(!early.isEmpty()){out.addAll(early);return null;}
+            // Test the live profile before the slow generic close/ring scan.
+            // At startup, low-resolution vision suffices for safe movement,
+            // but never for a speculative attack or a loading screen.
+            List<MatchPolicy.Control> earlyMap=null;
+            if(startup&&!LobbyPolicy.strongMenu(out)&&LobbyPolicy.dismissControl(out,sw,sh)==null){
+                List<MatchPolicy.Control> quick=BattleVision.scan(v.rgb,v.w,v.h,sw,sh);
+                MatchPolicy.Control qHero=MatchPolicy.get(quick,"PLAYER");
+                if(qHero!=null&&quick.stream().noneMatch(c->c.label().startsWith("ENEMY"))&&
+                   HudControls.applyFixed(v.rgb,v.w,v.h,sw,sh,quick)){
+                    quick.addAll(ThreatVision.scan(v.rgb,v.w,v.h,sw,sh,qHero,quick));
+                    MatchPolicy.Control hp=MatchPolicy.get(quick,"HUD/HP_PERCENT");
+                    if(hp!=null&&hp.barWidth()>=80&&quick.stream().noneMatch(c->c.label().startsWith("THREAT/")&&!c.label().equals("THREAT/ORIGIN"))){
+                        earlyMap=new java.util.ArrayList<>();readMap(source,mapReader,earlyMap);quick.addAll(earlyMap);
+                        int[] qPlayer={qHero.x()*384/sw,qHero.y()*h/sh,qHero.barWidth()};
+                        v.terrain(qPlayer,source,quick);
+                        if(MiniMapVision.safeSpawn(quick)){
+                            out.clear();out.addAll(quick);return new MotionTrace.Scene(v.rgb,v.w,v.h,qPlayer[0],qPlayer[1]);
+                        }
+                    }
+                }
+            }
+            out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,sw,sh));
+            if(MatchPolicy.get(out,"HUD/PROFILE_RANKED","HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN","HUD/DRAFT_SCREEN")!=null)return null;
             // Verified room geometry is enough to route this frame to menu OCR.
             // Do not run enemy, minimap or combat-ring scans on a room screen.
             if(MatchPolicy.get(out,"HUD/ROOM_CARDS")!=null&&out.stream().anyMatch(c->c.label().equals("HUD/LOBBY_GOLD")
@@ -193,6 +220,8 @@ final class HudVision {
             if(!modeCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(modeCards);if(battle!=source)battle.recycle();return null;}
             List<MatchPolicy.Control> roomCards=LobbyVision.fixedRoomControls(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             if(!roomCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(roomCards);if(battle!=source)battle.recycle();return null;}
+            List<MatchPolicy.Control> draftCards=LobbyVision.fixedDraftControls(battlePixels,bw,bh,source.getWidth(),source.getHeight());
+            if(!draftCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(draftCards);if(battle!=source)battle.recycle();return null;}
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             MatchPolicy.Control hero=MatchPolicy.get(entities,"PLAYER");
             List<MatchPolicy.Control> hazards=ThreatVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),hero,entities);
@@ -208,7 +237,7 @@ final class HudVision {
                 int[] fixedPlayer={detected.x()*384/source.getWidth(),detected.y()*h/source.getHeight(),detected.barWidth()};
                 out.clear();out.addAll(fixed);
                 if(!startup)out.addAll(UpgradeVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight()));
-                readMap(source,mapReader,out);v.terrain(fixedPlayer,source,out);
+                if(earlyMap==null)readMap(source,mapReader,out);else out.addAll(earlyMap);v.terrain(fixedPlayer,source,out);
                 return new MotionTrace.Scene(v.rgb,v.w,v.h,fixedPlayer[0],fixedPlayer[1]);
             }
             int[] stick=v.stickKnob();
@@ -228,8 +257,9 @@ final class HudVision {
             }
             // A verified safe allied spawn needs movement before optional skills/upgrade scans.
             // Never bypass modal, threat, hero, or independent minimap checks.
-            boolean mapRead=false;
-            if(startup&&player!=null&&stick!=null&&attack!=null
+            boolean mapRead=earlyMap!=null;
+            if(mapRead)out.addAll(earlyMap);
+            if(startup&&!mapRead&&player!=null&&stick!=null&&attack!=null
                 &&MatchPolicy.get(entities,"HUD/HP_PERCENT")!=null
                 &&MatchPolicy.get(entities,"HUD/HP_PERCENT").barWidth()>=80&&!LobbyPolicy.strongMenu(out)
                 &&LobbyPolicy.dismissControl(out,source.getWidth(),source.getHeight())==null

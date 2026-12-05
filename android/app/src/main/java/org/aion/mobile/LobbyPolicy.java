@@ -147,7 +147,7 @@ final class LobbyPolicy {
         return percents>=4||percents>=2&&words(c,"CONSEJO:","TIP:")||has(c,"CARGANDO PARTIDA","LOADING MATCH");
     }
     private static boolean draft(List<Control> c){
-        return has(c,DRAFT)||has(c,LOCK)||has(c,"DESBLOQUEAR","UNLOCK","DYRROTH SELECCIONADO","SELECTED/DYRROTH")
+        return has(c,"HUD/DRAFT_SCREEN")||has(c,DRAFT)||has(c,LOCK)||has(c,"DESBLOQUEAR","UNLOCK","DYRROTH SELECCIONADO","SELECTED/DYRROTH")
             ||words(c,"APARIENCIAS","SKINS")&&(has(c,"DYRROTH","HEROE","HERO")||words(c,"TIEMPO","TIME","CONFIGURACION DE BATALLA"));
     }
     private static boolean acceptance(List<Control> c){
@@ -381,6 +381,9 @@ final class LobbyPolicy {
         return region(c,w,h,.10,.98,.57,.96,"COMENZAR JUEGO","COMENZAR EL JUEGO","COMENZAR PARTIDA","INICIAR PARTIDA","START GAME","START MATCH")!=null
             && (has(c,Mode.CLASSIC.labels)||has(c,Mode.RANKED.labels));
     }
+    static boolean fixedDraftName(List<Control> c,int w,int h){
+        return has(c,"HUD/DRAFT_SCREEN")&&c.stream().anyMatch(x->x.x()>w*.23&&x.x()<w*.42&&x.y()>0&&x.y()<h*.115&&x.label().matches("DYRROTH( COMBATIENTE)?"));
+    }
     Move plan(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
         if(has(c,"HUD/ENTRY_SCREEN")){
@@ -406,6 +409,12 @@ final class LobbyPolicy {
                 return waitFor("Emparejando · buscando Entrar");
             phase=Phase.ROOM;played=finished=false;
             return propose("Buscar partida",start,now,w);
+        }
+        if(fixedDraftName(c,w,h)&&has(c,"HUD/PROFILE_LOCK")&&dismissControl(c,w,h)==null
+            &&!loading(c)&&!has(c,BAN)){
+            if(last.equals("Confirmar Dyrroth / HUD/PROFILE_LOCK")&&now-lastAt<750)return waitFor("Verificando héroe fijado");
+            Control lock=unique(c,w,h,"HUD/PROFILE_LOCK");
+            if(lock!=null){note="Fijar Dyrroth confirmado";return new Move("Confirmar Dyrroth",lock,0,0,90);}
         }
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);

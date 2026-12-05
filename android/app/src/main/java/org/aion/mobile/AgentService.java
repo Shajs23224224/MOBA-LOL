@@ -146,7 +146,7 @@ public class AgentService extends AccessibilityService {
         // The frame remains owned here until the optional worker takes it.
         decide(controls);
         if(session!=generation||learner==null||SystemClock.uptimeMillis()<visionRecoveryUntil){copy.recycle();return;}
-        boolean startupDone=lastMotionCompleted>0||now-sessionStarted>=2500;
+        boolean startupDone=lastMotionCompleted>0||MatchPolicy.get(controls,"ENEMY","ENEMY HERO")!=null;
         if(startupDone){
             try{readMission(copy);}catch(RuntimeException ignored){}
             if(held==null)try{scanObjects(copy);}catch(RuntimeException ignored){}
@@ -460,7 +460,7 @@ public class AgentService extends AccessibilityService {
             }else actLobby(dismiss);
             return;
         }
-        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null){
+        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null||LobbyPolicy.fixedDraftName(controls,width,displayHeight)){
             releaseStick();clearPrefetch();
             if(now-lastCapture>2000){later(80);return;}
             MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
@@ -791,7 +791,7 @@ public class AgentService extends AccessibilityService {
         final int width=copy.getWidth(),height=copy.getHeight();
         final long started=SystemClock.uptimeMillis(),operation=watch("HUD",1500);
         final MiniMapVision.HudReader reader=mapReader;
-        final boolean startup=lastMotionCompleted==0;
+        final boolean startup=lastMotionCompleted==0||!lobby.inPlay();
         hudWorker.execute(()->{
             boolean ok=true;
             MotionTrace.Scene scene=null;
@@ -813,7 +813,7 @@ public class AgentService extends AccessibilityService {
         // Preserve its original confirmed centre only with fresh match evidence.
         if(MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null)
             MotorIntent.stabilizeAnchor(controls,held!=null,lobby.inPlay(),Math.round(originX),Math.round(originY),frameWidth,frameHeight);
-        if(SystemClock.uptimeMillis()-textAt<650){
+        if(MatchPolicy.get(controls,"HUD/FIXED_PROFILE")==null&&SystemClock.uptimeMillis()-textAt<650){
             for(ScreenSemantics.Line line:textLines){
                 String label=MatchPolicy.normalize(line.text());
                 if((label.matches("VICTORIA|VICTORY|DERROTA|DEFEAT")&&line.top()>frameHeight*.07&&line.bottom()<frameHeight*.55)||
@@ -827,6 +827,10 @@ public class AgentService extends AccessibilityService {
         // Verified visual panel or accessible Close must not wait for whole-screen OCR.
         if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null){
             copy.recycle();decide(controls);return;
+        }
+        if(MatchPolicy.get(controls,"HUD/DRAFT_SCREEN")!=null){
+            if(LobbyPolicy.fixedDraftName(controls,frameWidth,frameHeight)){copy.recycle();decide(controls);return;}
+            readDraftHeader(copy,controls,session);return;
         }
         if(MatchPolicy.get(controls,"HUD/ROOM_SCREEN")!=null){
             if(lobby.needsRoomHeader(controls,frameWidth,frameHeight)){
@@ -943,6 +947,25 @@ public class AgentService extends AccessibilityService {
                 }
                 copy.recycle();decide(controls);
             });
+        });
+    }
+    private void readDraftHeader(Bitmap copy,List<MatchPolicy.Control> controls,int session){
+        if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        int w=copy.getWidth(),h=copy.getHeight(),l=(int)(w*.24),r=(int)(w*.42),t=0,b=(int)(h*.085);
+        Bitmap crop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
+        Bitmap big=Bitmap.createScaledBitmap(crop,crop.getWidth()*3,crop.getHeight()*3,true);
+        if(crop!=copy&&crop!=big)crop.recycle();
+        final long op=watch("OCR nombre de héroe",1600);
+        ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(task->{
+            big.recycle();
+            if(!done(op,session)){copy.recycle();return;}
+            if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
+                Rect bounds=line.getBoundingBox();if(bounds==null)continue;
+                String label=MatchPolicy.normalize(line.getText());
+                if(label.matches("DYRROTH( COMBATIENTE)?"))controls.add(new MatchPolicy.Control(label,l+bounds.centerX()/3,t+bounds.centerY()/3));
+            }
+            if(LobbyPolicy.fixedDraftName(controls,w,h)){copy.recycle();decide(controls);return;}
+            readLobby(copy,controls,session);
         });
     }
     private void readRoomHeader(Bitmap copy,List<MatchPolicy.Control> controls,int session){

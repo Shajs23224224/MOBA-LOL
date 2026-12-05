@@ -66,6 +66,24 @@ final class LobbySequenceProbe {
         Arrays.fill(entryPixels,0xff3592f0);
         for(int y=(int)(eh*.85);y<eh*.90;y++)for(int x=(int)(ew*.43);x<ew*.57;x++)entryPixels[y*ew+x]=0xffffda35;
         check(LobbyVision.fixedEntryControls(entryPixels,ew,eh,1536,691).isEmpty(),"generic gold button is not Entrar");
+        // An active Fijar tile is only actionable with the selected hero name
+        // at the preview header, never the name beneath a roster portrait.
+        int dw=384,dh=173;int[] draftPixels=new int[dw*dh];Arrays.fill(draftPixels,0xff302a30);
+        for(double cy:new double[]{.44,.555,.672,.789})
+            for(int y=(int)(dh*(cy-.018));y<dh*(cy+.018);y++)
+                for(int x=(int)(dw*.21);x<dw*.23;x++)draftPixels[y*dw+x]=0xffaa33dd;
+        for(int y=(int)(dh*.015);y<dh*.06;y++)for(int x=(int)(dw*.80);x<dw*.87;x++)draftPixels[y*dw+x]=0xff2299dd;
+        for(int y=(int)(dh*.925);y<dh*.975;y++)for(int x=(int)(dw*.81);x<dw*.935;x++)draftPixels[y*dw+x]=0xffffd565;
+        var draftProfile=new ArrayList<>(LobbyVision.fixedDraftControls(draftPixels,dw,dh,1536,691));
+        check(draftProfile.size()==2,"draft geometry");
+        var pick=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        draftProfile.add(c("Dyrroth",1285,195));
+        check(!LobbyPolicy.fixedDraftName(draftProfile,1536,691),"roster name alone not selected");
+        draftProfile.add(c("Dyrroth",451,32));
+        Move lockNow=pick.plan(draftProfile,1500,1536,691);
+        check(lockNow!=null&&lockNow.name().equals("Confirmar Dyrroth")&&lockNow.control().x()==1340&&lockNow.control().y()==656,"instant Fijar");
+        pick.completed(lockNow,1590);check(pick.plan(draftProfile,1800,1536,691)==null,"Fijar cooldown");
+        check(new LobbyPolicy(LobbyPolicy.Mode.MANUAL,true).plan(draftProfile,1500,1536,691)==null,"manual draft not locked");
         var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         var home=list(c("Tienda",100,225),c("Preparación",395,649),c("Inventario",925,649),c("Modo",1105,658),c("Clasificatoria",1360,638),gold(1364,633));
         var a=step(p,home,1000,"Abrir Clasificatoria");check(a.control().x()>1200,"mode tile, not selector");
