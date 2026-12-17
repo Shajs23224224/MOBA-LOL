@@ -39,7 +39,8 @@ final class WorldSimulation {
             var m=decision.move();double oldX=x,oldY=y;long duration=m.duration();
             if(SimulatedAgent.isStick(decision)){
                 swipes++;
-                if(!blocked && !(label.equals("gesture_recovery") && f<6) && !(label.equals("profile_recovery") && a.gestureBackend.profile()!=1 && a.motionTrace.verified()==0)){x=clamp(x+m.dx()*duration*.075);y=clamp(y+m.dy()*duration*.075);}
+                boolean wrongProfile=label.equals("profile_recovery")&&!a.gestureBackend.continuous()&&a.gestureBackend.profile()!=1;
+                if(!blocked && !(label.equals("gesture_recovery") && f<6) && !wrongProfile){x=clamp(x+m.dx()*duration*.075);y=clamp(y+m.dy()*duration*.075);}
                 if(Math.hypot(x-oldX,y-oldY)<1)zero++;
             }else if(arm.equals("attack")){
                 attacks++;if(ehp>0&&Math.hypot(ex-x,ey-y)<=160)ehp=Math.max(0,ehp-8);
@@ -58,13 +59,83 @@ final class WorldSimulation {
             now+=Math.max(400,duration+50);
         }
         if(label.equals("no_map_or_terrain")&&(idle!=0||swipes!=frames||skills!=0||attacks!=0))throw new AssertionError("HUD-only movement regressed");
+        if(label.equals("no_map_or_terrain")&&(Math.hypot(x-170,y-830)<.60*path||a.motionTrace.verified()!=0||a.learner.brain.learning.verified()!=0))
+            throw new AssertionError("closed-loop wandering or credit without observations");
         if(label.equals("stale_frame")&&idle!=frames)throw new AssertionError("stale frame touch");
         if(label.equals("capture_recovery")&&first!=5)throw new AssertionError("capture recovery");
         if(label.equals("profile_recovery")&&(zero<2||a.motionTrace.verified()==0))throw new AssertionError("alternate gesture profile did not unblock simulated driver");
+        if(label.equals("profile_recovery")&&!a.gestureBackend.continuous())throw new AssertionError("did not retain the working profile");
         if(label.equals("gesture_no_displacement")&&a.motionTrace.verified()!=0)throw new AssertionError("false displacement");
         if(label.equals("combat_1v1")&&(kill<0||attacks==0||skills==0))throw new AssertionError("combat regression");
         if(label.equals("spawn_mapless")&&a.motionTrace.verified()==0)throw new AssertionError("scene displacement not verified");
         System.out.printf(Locale.ROOT,"RESULT %s frames=%d first=%d moves=%d basic=%d skills=%d idle=%d consecutiveIdle=%d noDisplacement=%d path=%.1f net=%.1f enemyHp=%d killTick=%d visible=%d verified=%d stationary=%d learned=%d computeMeanMs=%.3f actions=%s%n",label,frames,first,swipes,attacks,skills,idle,maxIdle,zero,path,Math.hypot(x-170,y-830),ehp,kill,visible,a.motionTrace.verified(),a.motionTrace.stationary(),a.learner.brain.learning.verified(),nanos/1e6/frames,actions);
+    }
+    static List<Control> middle(int hp,boolean enemy){
+        return frame(500,500,hp,true,true,600,500,enemy?90:0,2000,new long[4],7);
+    }
+    static void check(boolean pass,String why){if(!pass)throw new AssertionError(why);}
+    static void defensiveDecisions(){
+        var a=new SimulatedAgent();a.lockHero();
+        for(int i=0;i<4;i++){
+            var low=middle(i==2?25:18,false);
+            if(i==3){
+                low.removeIf(c->c.label().equals("HUD/HP_PERCENT"));
+                low.add(new Control("HUD/HP_UNKNOWN",500,220));
+            }
+            long t=2000+i*550;
+            var m=a.frame(low,t,25);
+            check(m!=null&&m.arm().equals("moveBack")&&m.move().dy()>m.move().dx(),"low HP must move toward allied core");
+            a.complete(t+m.move().duration(),true);
+        }
+        var healthy=a.frame(middle(85,true),4200,25);
+        check(!a.learner.tactics.defensive(4200)&&healthy!=null&&!healthy.arm().equals("moveBack"),"healthy re-engagement");
+        var missing=middle(70,false);missing.removeIf(c->c.label().equals("PLAYER"));
+        check(a.frame(missing,4800,25)==null,"missing hero stops normal movement");
+        check(a.frame(middle(0,true),5400,25)==null,"no input on zero HP");
+        var b=new SimulatedAgent();b.lockHero();
+        var pressure=middle(40,true);pressure.add(new Control("ENEMY HERO",616,153,26));
+        var out=b.frame(pressure,2000,25);
+        check(out!=null&&out.arm().equals("moveBack")&&out.move().dx()<0,"disengage from two enemies");
+        b.complete(2300,true);
+        var escape=b.frame(pressure,2600,25);
+        check(escape!=null&&escape.arm().equals("skill2escape")&&escape.move().dx()<0,"confirmed clear dash away");
+        b.complete(2740,true);
+        check(b.frame(pressure,3200,25).arm().equals("moveBack"),"do not repeat escape on cooldown");
+        var blocked=middle(18,true);
+        blocked.removeIf(c->c.label().startsWith("PATH/"));
+        blocked.add(new Control("PATH/0",1000,0,35));
+        blocked.add(new Control("PATH/8",-1000,0,-85));
+        check(b.frame(blocked,3800,25)==null,"do not escape into wall or foe");
+        var base=frame(170,830,18,true,true,300,710,0,4000,new long[4],7);
+        check(b.frame(base,4300,25)==null&&b.frame(base,4850,25)==null,"wait through relocation and recovery at allied core");
+        var duplicate=middle(40,true);duplicate.add(new Control("ENEMY HERO",604,222,26));
+        var d=new SimulatedAgent();d.lockHero();d.frame(duplicate,2000,25);
+        check(!d.learner.tactics.defensive(2000),"duplicate visual evidence cannot create numerical disadvantage");
+        var supported=new ArrayList<>(pressure);supported.add(new Control("ALLY HERO",430,230,20));
+        d.frame(supported,2550,25);
+        check(!d.learner.tactics.defensive(2550),"nearby allied hero counts as support");
+        var tower=middle(18,true);tower.add(new Control("ENEMY TURRET",550,220,33));
+        var leave=d.frame(tower,3100,25);
+        check(leave!=null&&leave.arm().equals("tower/retreat")&&leave.move().dx()<0,"tower exit takes precedence");
+        System.out.println("Survival: critical health, transient HP loss, two-on-one, escape cooldown, walls, allied support and tower priority OK");
+    }
+    static void recallAndMenu(){
+        var a=new SimulatedAgent();a.lockHero();
+        var c=middle(18,false);
+        c.add(new Control("RECALL",507,444));c.add(new Control("HUD/CONTROL/RECALL",507,444,95));
+        var walk=a.frame(c,2000,25);a.complete(2000+walk.move().duration(),true);
+        var recall=a.frame(c,2550,25);
+        check(recall!=null&&recall.arm().equals("hud/recall"),"safe verified recall");
+        a.complete(2640,true);
+        check(a.frame(middle(27,false),3100,25)==null,"do not interrupt recall during small heal");
+        var danger=a.frame(middle(20,true),3600,25);
+        check(danger!=null&&danger.arm().equals("moveBack"),"new threat invalidates recall hold");
+        var room=List.of(new Control("CLASIFICATORIA",170,20),new Control("COMENZAR JUEGO",380,415));
+        var menu=new SimulatedAgent();menu.frame(room,4000,2500);menu.frame(room,4500,2500);
+        check(menu.menu==null,"reject stale OCR before dispatch");
+        menu.frame(room,5000,25);check(menu.menu==null,"old room cannot corroborate a new observation");menu.frame(room,5500,25);
+        check(menu.menu!=null&&menu.menu.name().equals("Buscar partida"),"recover with fresh room observations");
+        System.out.println("Recall: uninterrupted when safe, threat cancels. Menu: late OCR rejected and fresh start recovered");
     }
     static void overlayRecovery(){
         var a=new SimulatedAgent();a.lockHero();
@@ -106,6 +177,8 @@ final class WorldSimulation {
     public static void main(String[] args)throws Exception{
         if(args.length>0)realCapture(args[0]);
         overlayRecovery();
+        defensiveDecisions();
+        recallAndMenu();
         run("spawn_full_map",true,true,false,false,false,50);
         run("spawn_mapless",false,true,false,false,false,50);
         run("combat_1v1",true,true,false,true,false,80);

@@ -11,6 +11,7 @@ assert 'motionTrace.summary()' not in badge
 report = section("private void report(", "private String assessment()")
 assert 'badge.setText("Detener AION · "+detail)' in report
 assert 'TouchGeometry.lobbyAllowed' in source and 'TouchGeometry.compatible' in source
+assert 'TouchGeometry.freshMenu(move,SystemClock.uptimeMillis()-lastCapture)' in source
 assert 'gestureBackend.directSwipe()' in source
 menu = section("private void actLobby(", "private void failedLobbyGesture(")
 assert 'watch("gesto menú"' in menu
@@ -40,6 +41,8 @@ focus = section("private void awaitClientFocus()", "private void collect(")
 assert all(part in focus for part in ("operations.cancel()", "clearPrefetch()", "releaseStick()", "later(120)"))
 assert "dispatchGesture(" not in focus
 hud = (root / "java/org/aion/mobile/HudVision.java").read_text()
+early = hud.split("if(!early.isEmpty())", 1)[1].split("return null;", 1)[0]
+assert "out.clear()" not in early and "out.addAll(early)" in early
 assert "if(stick==null)stick=v.mobileStickAnchor();" in hud
 assert "stick=anchor" not in hud
 print("Movement integration: frame retries after focus loss and visual joystick has priority")

@@ -8,34 +8,56 @@ final class CombatTactics {
     final CombatTiming timing;
     private int peakHealth,lastHealth=-1,hostiles,allies;
     private long pressureUntil,lastAttack=-10000;
-    private boolean measured;private int confirmedHp=-1,lowFrames;
+    private boolean measured,withdrawing;
+    private int confirmedHp=-1,lowFrames;
+    private long hpAt=-1;
     private String lastOffense="",chainPrefix="";private Control lastEnemy;
     private Control locked;private OnlinePolicy.State lastTargetState;
     private final Map<String,Long> used=new HashMap<>();
     CombatTactics(OnlinePolicy.Memory memory){this.memory=memory;timing=new CombatTiming(memory);}
     private double dist(Control a,Control b,int w){return Math.hypot(a.x()-b.x(),a.y()-b.y())/w;}
-    private boolean hero(Control c){return c.label().matches("ENEMY|ENEMIGO|ENEMY HERO|HEROE ENEMIGO");}
+    static boolean hero(Control c){return c.label().matches("ENEMY|ENEMIGO|ENEMY HERO|HEROE ENEMIGO|HÉROE ENEMIGO");}
+    private static void countOnce(List<Control> team,Control c,int width){
+        for(Control seen:team)if(TargetSafety.near(seen,c,width))return;
+        team.add(c);
+    }
+    private boolean outnumbered(){return hostiles>allies+1;}
     void track(List<Control> controls,int width,long now){
-        if(!inMatch(stage(controls))){peakHealth=0;lastHealth=-1;locked=null;pressureUntil=0;measured=false;confirmedHp=-1;lowFrames=0;lastAttack=-10000;used.clear();lastOffense="";lastEnemy=null;chainPrefix="";return;}
+        if(!inMatch(stage(controls))){
+            withdrawing=false;hpAt=-1;hostiles=allies=0;peakHealth=0;lastHealth=-1;locked=null;
+            pressureUntil=0;measured=false;confirmedHp=-1;lowFrames=0;lastAttack=-10000;
+            used.clear();lastOffense="";lastEnemy=null;lastTargetState=null;chainPrefix="";return;
+        }
         Control health=get(controls,"HUD/HP_PERCENT"),unknown=get(controls,"HUD/HP_UNKNOWN");
-        measured=health!=null||unknown!=null;
         Control player=get(controls,"PLAYER","JUGADOR");
+        List<Control> foes=new ArrayList<>(),support=new ArrayList<>();
+        if(player!=null)for(Control c:controls){
+            if(hero(c)&&TargetSafety.visibleHostile(c,controls,width)&&dist(c,player,width)<.22)
+                countOnce(foes,c,width);
+            if((c.label().matches("ALLY HERO|HEROE ALIADO")||c.label().equals("ALLY")&&c.barWidth()>12)
+                    &&dist(c,player,width)<.18)countOnce(support,c,width);
+        }
+        hostiles=foes.size();allies=support.size();
+        boolean recent=hpAt>=0&&now>=hpAt&&now-hpAt<=1500;
+        measured=health!=null||unknown!=null||recent;
         if(measured){
-            int hp=health==null?-1:health.barWidth();
-            if(hp>=0&&confirmedHp>=0&&confirmedHp-hp>=7)pressureUntil=now+1500;
-            confirmedHp=hp;
-            lowFrames=hp>=0&&hp<=30?lowFrames+1:0;
+            int hp=health==null||player==null?-1:health.barWidth();
+            if(!recent){confirmedHp=-1;lowFrames=0;withdrawing=false;}
+            if(hp>=0&&hp<=100&&now>hpAt){
+                if(confirmedHp-hp>=7)pressureUntil=now+1500;
+                confirmedHp=hp;hpAt=now;
+                boolean critical=hp<=22||hp<=30&&threatened(now)||hp<=45&&outnumbered();
+                lowFrames=critical?Math.min(2,lowFrames+1):0;
+                // Keep an established retreat through a small heal or a brief
+                // missing HP reading. Fresh healthy evidence ends it immediately.
+                withdrawing=lowFrames>=2||withdrawing&&(hp<35||outnumbered()&&hp<50);
+            }else if(hp<0||hp>100)lowFrames=0;
             // Raw filled-pixel width is not a health percentage.
             peakHealth=0;lastHealth=-1;
         }else if(player!=null){
             int hp=player.barWidth();if(hp>0){peakHealth=Math.max(peakHealth,hp);if(lastHealth>0&&lastHealth-hp>=3)pressureUntil=now+1800;lastHealth=hp;}
         }
         if(player==null){hostiles=allies=0;locked=null;return;}
-        hostiles=allies=0;
-        for(Control c:controls){
-            if(hero(c)&&TargetSafety.visibleHostile(c,controls,width)&&dist(c,player,width)<.22)hostiles++;
-            if(!c.label().startsWith("MAP_")&&TargetSafety.ally(c.label())&&!TargetSafety.turret(c.label())&&dist(c,player,width)<.18)allies++;
-        }
         Control best=null;double value=-Double.MAX_VALUE;
         for(Control c:controls)if(hero(c)&&TargetSafety.visibleHostile(c,controls,width)){
             double d=dist(player,c,width);double score=1.6-5*d;
@@ -47,8 +69,12 @@ final class CombatTactics {
         locked=best;
         if(best!=null){controls.remove(best);controls.add(0,best);}
     }
-    boolean threatened(long now){return now<pressureUntil||hostiles>=2&&hostiles>allies+1;}
-    boolean retreat(long now){if(measured)return confirmedHp>=0&&lowFrames>=2&&(confirmedHp<=22||(threatened(now)&&confirmedHp<=30));return peakHealth>=16&&lastHealth>0&&(lastHealth<.30*peakHealth || (threatened(now)&&lastHealth<.54*peakHealth));}
+    boolean threatened(long now){return now<pressureUntil||outnumbered();}
+    boolean retreat(long now){
+        if(measured)return withdrawing&&now>=hpAt&&now-hpAt<=1500;
+        return peakHealth>=16&&lastHealth>0&&(lastHealth<.30*peakHealth || (threatened(now)&&lastHealth<.54*peakHealth));
+    }
+    boolean defensive(long now){return retreat(now)||measured&&lowFrames>0&&now>=hpAt&&now-hpAt<=1500;}
     private float range(String arm,float fallback){
         var e=memory.read("tactics/range/"+arm);return e.visits()<3?fallback:Math.min(.20f,Math.max(.045f,.04f+e.value()));
     }
@@ -98,8 +124,9 @@ final class CombatTactics {
         if(s.enemy()==null||s.player()==null||retreat(now))return preferred;
         Control attack=get(controls,"ATTACK","ATACAR","BASIC ATTACK","ATAQUE BASICO");
         Control stick=get(controls,"JOYSTICK","MOVEMENT JOYSTICK","MOVIMIENTO");
-        if(preferred!=null&&TargetSafety.offensive(preferred)&&ready(preferred.arm(),now))return timing.aim(preferred);
         double reach=TargetSafety.basicReach(controls,s);
+        if(preferred!=null&&TargetSafety.offensive(preferred)&&ready(preferred.arm(),now)
+                &&(TargetSafety.skill(preferred)||s.distance()<=reach))return timing.aim(preferred);
         if(attack!=null&&s.distance()<=reach&&ready("attack",now))
             return new OnlinePolicy.Choice(new Move("Iniciar ataque",attack,0,0,80),"attack",s);
         if(stick!=null&&s.distance()>reach){

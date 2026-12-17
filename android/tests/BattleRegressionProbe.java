@@ -31,6 +31,16 @@ final class BattleRegressionProbe {
         var basic=t.engage(null,uncertain,middle,3000);
         check(basic.arm().equals("attack")&&new ActionGate().permit(basic,uncertain,middle,3000,false,false),"visible hostile bar permits basic despite ambiguous identity");
         check(TargetSafety.basicReach(c,middle)<middle.distance(),"unobserved bar cannot extend basic range");
+        var distant=new ArrayList<>(c);
+        distant.add(new Control("ENEMY",player.x()+300,player.y(),22));
+        var far=OnlinePolicy.State.from(distant,1536).tracked(3);
+        var badBasic=new OnlinePolicy.Choice(new Move("Ataque",get(distant,"ATTACK"),0,0,80),"attack",far);
+        check(!new ActionGate().permit(badBasic,distant,far,3000,false,false),"tracked rival outside basic reach");
+        check(t.engage(badBasic,distant,far,3000).move().dx()>.9,"approach instead of out-of-range basic");
+        var gate=new ActionGate();
+        gate.observe(distant,far,3000);gate.observe(distant,far,3500);
+        check(gate.targetConfirmed(far,3500)&&!gate.targetConfirmed(far.tracked(4),3500)
+            &&!gate.targetConfirmed(far,3499),"target proof cannot transfer to another ID or time");
         int[] segmented=new int[768*346];Arrays.fill(segmented,0xff688b58);
         rect(segmented,768,570,115,614,120,0xff181818);
         for(int x=571;x<=610;x+=7)rect(segmented,768,x,116,x+4,119,0xffe93636);

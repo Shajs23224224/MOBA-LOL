@@ -9,11 +9,10 @@ final class CombatBalance {
     private record Entry(boolean combat,int ms,boolean hit){}
     private final ArrayDeque<Entry> recent=new ArrayDeque<>();
     private int combatMs,exploreMs,offensiveCount;
-    private long recallAfter;
     boolean hunt(){return combatMs<=exploreMs;}
     int combatPercent(){return combatMs+exploreMs==0?50:Math.round(100f*combatMs/(combatMs+exploreMs));}
     int offensiveCount(){return offensiveCount;}
-    void reset(){recent.clear();combatMs=exploreMs=offensiveCount=0;recallAfter=0;}
+    void reset(){recent.clear();combatMs=exploreMs=offensiveCount=0;}
     void completed(OnlinePolicy.Choice c){
         if(!inMatch(c.before().stage())||(c.arm().equals("fixed")||c.arm().equals("upgrade")))return;
         boolean combat=!c.arm().equals("explore")&&!(c.arm().equals("macro/ROTAR")&&c.before().enemy()==null);
@@ -29,14 +28,11 @@ final class CombatBalance {
     OnlinePolicy.Choice choose(OnlinePolicy.Choice micro,OnlinePolicy.Choice macro,List<Control> controls,
                               OnlinePolicy.State s,CombatTactics tactics,CuriousExplorer explorer,long now){
         if(!inMatch(s.stage())){reset();return macro;}
+        // Retreat and recovery are decided before ordinary macro planning.
+        if(tactics.defensive(now))return micro!=null&&micro.arm().equals("moveBack")?micro:null;
         if(micro!=null&&micro.arm().equals("fixed")&&micro.move().name().equals("Compra recomendada")&&s.enemy()==null)return micro;
-        if(s.enemy()==null&&tactics.retreat(now)&&!tactics.threatened(now)&&now>=recallAfter&&get(controls,"HUD/CONTROL/RECALL")==null){
-            Control recall=get(controls,"RECALL","REGRESAR A BASE","RETIRADA");
-            if(recall!=null){recallAfter=now+10000;return new OnlinePolicy.Choice(new Move("Regresar a base",recall,0,0,80),"fixed",s);}
-        }
         if(s.enemy()!=null){
             // Never wander away for curiosity when a visible opponent can be engaged.
-            if(tactics.retreat(now))return micro!=null?micro:macro;
             var engaged=tactics.engage(micro,controls,s,now);
             if(engaged!=null)return engaged;
             if(macro!=null&&!macro.arm().startsWith("macro/REPLEGARSE"))return tactics.engage(macro,controls,s,now);

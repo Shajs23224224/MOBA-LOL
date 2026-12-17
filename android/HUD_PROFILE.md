@@ -1,4 +1,4 @@
-# AION — perfil fijo del Galaxy A21s (0.48.0)
+# AION — perfil del Galaxy A21s (0.49.0)
 
 Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
 con origen en la esquina superior izquierda; se escalan para la resolución de
@@ -7,7 +7,7 @@ captura real. Se conservan las coordenadas mientras esté confirmado el HUD.
 | Control | X | Y | Función y decisión |
 |---|---:|---:|---|
 | Cerrar anuncio X | 1299 | 84 | Cerrar inmediatamente cuando coincidan el icono X y el fondo oscurecido; reobservar y volver al flujo de menú. |
-| Comenzar Juego | 578 | 569 | Botón amarillo real de sala; iniciar el modo elegido. Nunca sustituir Entrar. |
+| Comenzar Juego | 578 | 575 | Iniciar el modo elegido cuando se confirma el botón de la sala. Entrar tiene su propio control. |
 | Joystick | 303 | 541 | Mantener contacto y arrastrar; arriba es -Y, abajo +Y, derecha +X, izquierda -X. Combinar ambos ejes para diagonales. |
 | Ataque básico | 1285 | 592 | Atacar enemigo, súbdito o estructura confirmado y dentro del alcance; respetar cadencia. |
 | Habilidad 1 (AOE) | 1095 | 605 | Área de efecto cercana; apuntar hacia el objetivo, cuando esté disponible. |
@@ -43,3 +43,44 @@ observados en el juego, no sólo de los callbacks de Android.
 
 - Fijar: (1340, 656), sólo si la vista previa identifica Dyrroth y se confirma el botón dorado. OCR localizado en el nombre, antes de OCR general.
 - En base segura, el primer gesto utiliza el HUD de 384 px, mapa, vida y corredores, antes de inferencias opcionales. No se amplía la antigüedad máxima de la captura.
+
+## Decisiones de AION 0.49.0
+
+La sala conserva las etiquetas de accesibilidad que acompañan a cada captura.
+Si un texto de vinculación de cuenta coincide con el control detectado o con
+el centro calibrado de inicio, AION espera otra lectura. Una captura de menú
+de más de dos segundos pierde su validez para iniciar o aceptar una partida.
+El cierre de avisos conserva su límite de 3,5 segundos.
+
+Cuando sólo se reconoce el HUD de combate, el joystick prueba desvíos a ambos
+lados del rumbo inicial y vuelve al rumbo de referencia. Sin evidencia de
+avance alterna deslizamiento y arrastre con pausa. Después de un bloqueo o
+cancelación necesita tres avances observados para recuperar el gesto continuo.
+El contador de avance requiere una medición del minimapa o del terreno.
+
+La retirada tiene prioridad sobre la búsqueda de rivales. Los umbrales de
+vida son 22 % en condiciones normales, 30 % bajo presión y 45 % en inferioridad
+numérica local. La primera lectura permite apartarse. Dos lecturas confirman
+la retirada, que se mantiene hasta llegar al 35 % o al 50 % si persiste la
+inferioridad. Una lectura perdida se tolera por un máximo de 1,5 segundos.
+Estos valores son criterios de decisión ajustables en CombatTactics.
+
+Para escapar con la segunda habilidad de Dyrroth se exige un rival cercano
+confirmado, un corredor despejado, disponibilidad de la habilidad y una dirección
+segura ante la torre. Si falta esa evidencia, AION intenta caminar. Cuando no
+encuentra salida segura, vuelve a observar. El regreso a base se interrumpe
+ante una amenaza nueva.
+
+### Cómo comprobar el cambio
+
+La simulación de Android extrae el método de decisión de AgentService. En el
+escenario sin mapa ni terreno, con 15 gestos y 472,5 unidades de recorrido,
+la distancia entre inicio y fin pasó de 31,5 a 337,6 unidades simuladas.
+El agente recibió cero créditos de aprendizaje por ese recorrido porque
+no contó con observaciones para medirlo.
+
+Para comprobar el comportamiento en un entorno de práctica autorizado, observa
+primero el inicio de partida y la selección de Dyrroth. Al salir de la base,
+compara los gestos completados con los avances observados en el diagnóstico.
+Un gesto aceptado por Android puede dejar al personaje quieto. Las pruebas
+automáticas no verifican la respuesta física del Galaxy A21s.

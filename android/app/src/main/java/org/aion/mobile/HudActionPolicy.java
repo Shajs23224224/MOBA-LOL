@@ -61,11 +61,14 @@ final class HudActionPolicy {
         if(!inMatch(s.stage())||s.player()==null)return null;
         Control hp=get(c,"HUD/HP_PERCENT");if(hp==null||hp.barWidth()<0||hp.barWidth()>100)return null;
         int health=hp.barWidth();
+        Control home=get(c,"MAP_ALLY_CORE");
+        if(health==0||s.enemy()==null&&s.map()!=null&&home!=null&&Math.hypot(s.map().x()-home.x(),s.map().y()-home.y())<=65)return null;
         if(health<=36&&(underThreat||s.enemy()!=null)&&ready("REVITALIZE",c,s,now))return tap("REVITALIZE","Revitalizar para sobrevivir",c,s);
-        if(health<=60&&!underThreat&&!towerDanger&&ready("REGEN",c,s,now))return tap("REGEN","Regenerar salud",c,s);
-        if(health<=35&&!underThreat&&!towerDanger&&ready("REVITALIZE",c,s,now)&&s.enemy()==null)return tap("REVITALIZE","Revitalizar antes de retirarse",c,s);
-        if(retreat&&health<=30&&s.enemy()==null&&!underThreat&&!towerDanger&&ready("RECALL",c,s,now))
+        if(underThreat||towerDanger||s.enemy()!=null||!pending.isEmpty()&&now-pendingAt<1500)return null;
+        if(health<=60&&ready("REGEN",c,s,now))return tap("REGEN","Regenerar salud",c,s);
+        if(retreat&&health<=30&&ready("RECALL",c,s,now))
             return tap("RECALL","Regresar a base",c,s);
+        if(health<=35&&ready("REVITALIZE",c,s,now))return tap("REVITALIZE","Revitalizar antes de retirarse",c,s);
         return null;
     }
     OnlinePolicy.Choice map(List<Control> c,OnlinePolicy.State s,long now,boolean safe){

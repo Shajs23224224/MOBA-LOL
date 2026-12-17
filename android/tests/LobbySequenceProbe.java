@@ -182,6 +182,16 @@ final class LobbySequenceProbe {
         fb.add(c("Comenzar Juego",1392,572));fb.add(c("Entrar",758,640));
         fb.add(c("Vincular Facebook",1392,572));
         var safeRoom=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        var conflict=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        var overlap=list(c("Clasificatoria",320,35),c("Comenzar Juego",681,575),c("Vincular Facebook",543,575));
+        wait(conflict,overlap,1000,"different text over the calibrated start point");
+        var covered=new ArrayList<>(fb);covered.add(c("Link your account",580,574));
+        wait(conflict,covered,2000,"account label over visual start");
+        var badEntry=list(new Control("HUD/ENTRY_SCREEN",768,345),new Control("HUD/PROFILE_ENTRY",768,604),
+            c("Facebook",769,590));
+        wait(conflict,badEntry,3000,"social action overlapping the visual entry button");
+        var mixed=new ArrayList<>(profileEntry);mixed.add(c("Fase de veto",650,42));
+        wait(conflict,mixed,4000,"entry plus ban phase");
         Move safeStart=step(safeRoom,fb,1000,"Buscar partida");
         check(safeStart.control().label().equals("HUD/PROFILE_START")&&safeStart.control().x()==578&&Math.abs(safeStart.control().y()-575)<2,"ignore misleading OCR/social button");
         check(safeRoom.entryControl(fb,2000,W,H)==null,"stale queue cannot authorize unrelated Enter in room");

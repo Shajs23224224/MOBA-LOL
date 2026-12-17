@@ -4,27 +4,36 @@ package org.aion.mobile;
 final class GestureBackend {
     enum Mode { FINITE_PROBE, CONTINUOUS, FINITE_RECOVERY }
     private Mode mode=Mode.FINITE_PROBE;
-    private int failures,stationary,finiteSamples;
+    private int failures,stationary,unverified,goodSegments,recoveryProfile;
     Mode mode(){return mode;}
     boolean continuous(){return mode==Mode.CONTINUOUS;}
-    void reset(){mode=Mode.FINITE_PROBE;failures=stationary=finiteSamples=0;}
-    void completed(){if(!continuous())finiteSamples++;}
+    void reset(){mode=Mode.FINITE_PROBE;failures=stationary=unverified=goodSegments=recoveryProfile=0;}
+    void completed(){if(!continuous())unverified++;}
     void result(boolean displaced){
+        unverified=0;
         if(displaced){
             stationary=0;
             // Promote only after observable movement. A continuation failure can
             // be device-specific, so allow a new attempt after three good finite segments.
-            if(!continuous()&&(mode==Mode.FINITE_PROBE||finiteSamples>=3)){
-                mode=Mode.CONTINUOUS;finiteSamples=0;
+            if(mode==Mode.FINITE_RECOVERY)goodSegments++;
+            if(mode==Mode.FINITE_PROBE||goodSegments>=3){
+                mode=Mode.CONTINUOUS;goodSegments=0;
             }
         }else{
+            goodSegments=0;
             stationary++;
-            if(stationary>=2){
-                mode=Mode.FINITE_RECOVERY;finiteSamples=0;
+            if(stationary>=2&&stationary%2==0){
+                // Keep a working profile while confirming it. A single success
+                // must not switch back to the stroke that was just ineffective.
+                recoveryProfile=mode==Mode.FINITE_RECOVERY?(recoveryProfile+1)%3:0;
+                mode=Mode.FINITE_RECOVERY;
             }
         }
     }
-    void failure(){failures++;stationary=0;finiteSamples=0;mode=Mode.FINITE_RECOVERY;}
+    void failure(){
+        failures++;stationary=unverified=goodSegments=0;
+        recoveryProfile=profile()==1?0:1;mode=Mode.FINITE_RECOVERY;
+    }
     /** Keep one ACTION_DOWN through an extended gesture. Only in a safe
      * corridor extend the first/recovery stroke; reactive motions remain brief. */
     int duration(int planned,boolean safe,boolean reactive){
@@ -47,7 +56,7 @@ final class GestureBackend {
     }
     /** Cycle distinct finite strokes after observable stationary results or
      * driver cancellations; only real displacement promotes continuation. */
-    int profile(){return mode==Mode.FINITE_RECOVERY?(Math.max(0,stationary/2-1)+failures)%3:0;}
+    int profile(){return mode==Mode.FINITE_RECOVERY?recoveryProfile:0;}
     float radius(float normal){
         if(mode!=Mode.FINITE_RECOVERY)return normal;
         return normal*switch(profile()){case 1 -> .94f;case 2 -> .62f;default -> .76f;};
@@ -56,7 +65,9 @@ final class GestureBackend {
     // unverified continuation. Try the split probe only after measured
     // stationarity and never after Android has rejected a gesture.
     boolean stagedProbe(){return mode==Mode.FINITE_RECOVERY&&profile()==2&&failures==0;}
-    boolean directSwipe(){return mode==Mode.FINITE_PROBE||mode==Mode.FINITE_RECOVERY&&profile()==0;}
+    // With neither a reliable map nor a scene match, alternate a direct
+    // swipe and a finite hold. Unknown observations never promote the driver.
+    boolean directSwipe(){return mode==Mode.FINITE_PROBE?(unverified/2)%2==0:mode==Mode.FINITE_RECOVERY&&profile()==0;}
     int rampDuration(int duration){return Math.max(90,Math.min(140,duration/3));}
     float tailAmplitude(){return mode==Mode.FINITE_RECOVERY&&profile()==1?2f:4f;}
     String status(){return mode+" · perfil "+profile()+" · fallos "+failures+" · quieto "+stationary;}

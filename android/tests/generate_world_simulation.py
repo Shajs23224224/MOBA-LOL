@@ -55,7 +55,11 @@ final class SimulatedAgent {
     void releaseStick(){held=null;motor.reset();}
     int prefetchClears;
     void clearPrefetch(){prefetchClears++;}
-    void actLobby(Move m){menu=m;lobby.completed(m,SystemClock.time+90);}
+    void actLobby(Move m){
+        if(!TouchGeometry.freshMenu(m,SystemClock.time-lastCapture)
+                ||!TouchGeometry.lobbyAllowed(m,frameWidth,frameHeight,verifiedRoom))return;
+        menu=m;lobby.completed(m,SystemClock.time+90);
+    }
     void act(OnlinePolicy.Choice c,List<Control> controls,long now){
         if(!MotorIntent.freshForMovement(SystemClock.time-lastCapture)||(TargetSafety.offensive(c)||c.arm().startsWith("hud/"))&&!MotorIntent.freshForAttack(SystemClock.time-lastCapture)){report("stale screenshot");return;}
         selected=c;
@@ -82,9 +86,12 @@ final class SimulatedAgent {
             long id=++seq; motionTrace.begin(id,now-m.duration(),m.duration(),held!=null,false,c.before().map(),m.dx(),m.dy());motionTrace.trackScene(currentScene,c);motionTrace.accepted(id);motionTrace.complete(id,gestureBackend.continuous());gestureBackend.completed();lastMotionCompleted=now;
             held=gestureBackend.continuous()?new Object():null;
         }
+        if(m.name().equals("Regresar a base"))recallWatchUntil=now+6500;
+        hudActions.completed(c,now,actionFrame);
         policy.completed(m,now);navigation.completed(m);learner.completed(c,now);targetTracker.completed(c,now);upgrades.completed(c,now);if(!c.arm().equals("upgrade"))strategy.completed(c);explorer.completed(c);balance.completed(c);
     }
-    OnlinePolicy.Choice frame(List<Control> controls,long t,long age){SystemClock.time=t;lastCapture=t-age;selected=null;menu=null;message="";learner.deferLearning=true;decideFrame(new ArrayList<>(controls));learner.flushLearning();return selected;}
+    List<Control> actionFrame;
+    OnlinePolicy.Choice frame(List<Control> controls,long t,long age){SystemClock.time=t;lastCapture=t-age;selected=null;menu=null;message="";learner.deferLearning=true;actionFrame=new ArrayList<>(controls);decideFrame(actionFrame);learner.flushLearning();return selected;}
     void lockHero(){lobby.completed(new Move("Buscar partida",new Control("COMENZAR JUEGO",500,420),0,0,90),100);lobby.completed(new Move("Aceptar partida",new Control("ENTRAR",500,340),0,0,90),200);lobby.completed(new Move("Confirmar Dyrroth",new Control("FIJAR",900,420),0,0,90),300);}
 '''
 out=Path(sys.argv[1]);out.write_text(head+decide+retain+'}\n')

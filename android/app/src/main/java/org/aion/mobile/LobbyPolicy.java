@@ -222,6 +222,7 @@ final class LobbyPolicy {
     }
     boolean dyrrothConfirmed(){return dyrrothConfirmed;}
     boolean inPlay(){return played&&!finished;}
+    void discardCandidate(){candidate="";candidateControl=null;}
     void observeMatch(){startAttempts=0;phase=Phase.MATCH;played=true;finished=false;heroTapped=filterTapped=false;queuedAt=-100000;candidate="";note="En partida";}
     private Move waitFor(String reason){note=reason;candidate="";return null;}
     private Move propose(String action,Control c,long now,int w){
@@ -385,8 +386,15 @@ final class LobbyPolicy {
         return has(c,"HUD/DRAFT_SCREEN")&&c.stream().anyMatch(x->x.x()>w*.23&&x.x()<w*.42&&x.y()>0&&x.y()<h*.115&&x.label().matches("DYRROTH( COMBATIENTE)?"));
     }
     Move plan(List<Control> c,long now,int w,int h){
+        Move candidate=planObserved(c,now,w,h);
+        if(candidate!=null&&TouchGeometry.socialConflict(candidate,c,w,h))
+            return waitFor("Control social superpuesto · verificando pantalla");
+        return candidate;
+    }
+    private Move planObserved(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
         if(has(c,"HUD/ENTRY_SCREEN")){
+            if(has(c,BAN)||draft(c)||loading(c)||result(c))return waitFor("Verificando cambio de pantalla");
             if(dismissControl(c,w,h)!=null)return waitFor("Aviso sobre confirmación");
             Control enter=unique(c,w,h,"HUD/PROFILE_ENTRY");
             if(enter==null)return waitFor("Entrada confirmada · esperando jugadores");

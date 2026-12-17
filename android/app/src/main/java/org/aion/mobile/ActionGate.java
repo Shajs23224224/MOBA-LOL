@@ -42,7 +42,8 @@ final class ActionGate {
         previousId=s.targetId();streak=same?Math.min(4,streak+1):1;previous=current=e;previousSelf=p;seen=now;
     }
     boolean targetConfirmed(OnlinePolicy.State s,long now){
-        return s.targetId()>=0&&streak>=2&&current!=null&&s.enemy()!=null&&s.player()!=null&&now-seen<=650&&s.enemy().equals(current);
+        return s.targetId()>=0&&s.targetId()==previousId&&streak>=2&&current!=null&&s.enemy()!=null
+            &&s.player()!=null&&now>=seen&&now-seen<=650&&s.enemy().equals(current);
     }
     private static boolean close(Control a,Control b,int w,double r){return a!=null&&b!=null&&Math.hypot(a.x()-b.x(),a.y()-b.y())<w*r;}
     private static int slot(Control c){
@@ -62,10 +63,11 @@ final class ActionGate {
         }
         if(!skill){
             if(!TargetSafety.offensive(c))return true;
-            if(s.targetId()<0&&s.enemy()!=null&&!a.startsWith("tower/")&&!a.startsWith("siege/")){
+            if(s.enemy()!=null&&!a.startsWith("tower/")&&!a.startsWith("siege/")){
                 // Basic attacks use the game's target selection; ambiguous identity
                 // is not a reason for paralysis if a fresh hostile bar is in range.
-                if(!a.equals("attack")||s.distance()>TargetSafety.basicReach(controls,s)||!TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth()))return false;
+                if(!a.equals("attack")||s.distance()<0||s.distance()>TargetSafety.basicReach(controls,s)
+                    ||!controls.contains(s.enemy())||!TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth()))return false;
             }
             return TargetSafety.mayAttack(controls,s);
         }
@@ -73,7 +75,8 @@ final class ActionGate {
             Control ready=get(controls,"HUD/DYRROTH_READY/2","SKILL 2","HABILIDAD 2");
             return close(tap,ready,s.screenWidth(),.022)&&Math.hypot(c.move().dx(),c.move().dy())>.65;
         }
-        if(!targetConfirmed(s,now)||s.distance()<0)return false;
+        if(!targetConfirmed(s,now)||s.distance()<0||!controls.contains(s.enemy())
+            ||!TargetSafety.visibleHostile(s.enemy(),controls,s.screenWidth()))return false;
         if(n==3&&s.distance()>.135||n==2&&s.distance()>.18||n==1&&s.distance()>.16||n==0&&s.distance()>.145)return false;
         if(dyrroth){
             if(n<1)return false;

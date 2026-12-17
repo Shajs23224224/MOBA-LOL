@@ -285,7 +285,7 @@ final class LobbyVision {
         for(int y=(int)(h*.80);y<h*.86;y++)
             for(int x=(int)(w*.315);x<w*.435;x++){if(gold(px[y*w+x]))count++;total++;}
         if(total>0&&count>=total*.73){
-            int x=Math.round(sw*578f/1536),y=Math.round(sh*575f/691);
+            int x=Math.round(TouchGeometry.startX(sw)),y=Math.round(TouchGeometry.startY(sh));
             out.add(new Control("HUD/PROFILE_START",x,y,Math.round(sw*230f/1536)));
             out.add(new Control("HUD/LOBBY_GOLD",x,y,Math.round(sw*230f/1536)));
         }

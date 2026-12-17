@@ -465,9 +465,11 @@ public class AgentService extends AccessibilityService {
             }else actLobby(dismiss);
             return;
         }
+        if(now-lastCapture>2000||now<lastCapture){
+            lobby.discardCandidate();requestFreshFrame(now);return;
+        }
         if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null||LobbyPolicy.fixedDraftName(controls,width,displayHeight)){
             releaseStick();clearPrefetch();
-            if(now-lastCapture>2000){later(80);return;}
             MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
             if(entry!=null){actLobby(entry);return;}
             report(lobby.status());later(120);return;
@@ -514,10 +516,13 @@ public class AgentService extends AccessibilityService {
         learner.tactics.track(controls,width,now);
         OnlinePolicy.State state=targetTracker.track(controls,OnlinePolicy.State.from(controls,width),now,true,learner.dyrroth.targetLocked(now));
         OnlinePolicy.Choice visualTravel=null;
+        int sceneMotion=0;
         if(gameplay){
             int good=motionTrace.verified(),still=motionTrace.stationary();
             motionTrace.observe(mapSelf,lastCapture);
+            int stationaryBeforeScene=motionTrace.stationary();
             visualTravel=motionTrace.observeScene(currentScene,mapSelf,lastCapture);
+            sceneMotion=visualTravel!=null?1:motionTrace.stationary()>stationaryBeforeScene?-1:0;
             if(motionTrace.verified()>good)gestureBackend.result(true);
             else if(motionTrace.stationary()>still)gestureBackend.result(false);
             if(!gestureBackend.continuous()&&held!=null){releaseStick();later(80);return;}
@@ -531,16 +536,20 @@ public class AgentService extends AccessibilityService {
         learner.tactics.timing.observe(controls,state,now);
         learner.dyrroth.observe(controls,state,now,lobby.dyrrothConfirmed());
         learner.towers.observe(controls,state,now);
-        navigation.observe(controls,state);
+        navigation.observe(controls,state,sceneMotion);
         learner.gate.observe(controls,state,now);
         learner.dodge.observe(controls,state,now);
         learner.siege.observe(controls,state,now);
         hudActions.observe(controls,state,now);
         teamStatus+=" · "+HudControls.status(controls)+" · "+hudActions.status();
+        var health=MatchPolicy.get(controls,"HUD/HP_PERCENT");
+        if(gameplay&&(state.player()==null||health!=null&&health.barWidth()==0)){
+            releaseStick();motorReason="HUD/personaje sin confirmar";report("Esperando reaparición o HUD confirmado");later(250);return;
+        }
         // Healthy startup movement is a fast path. No neural/world search is
         // required to leave a visually confirmed allied spawn on a safe corridor.
-        if(gameplay&&lastMotionCompleted==0&&state.enemy()==null&&!learner.dodge.urgent()
-            &&!learner.tactics.retreat(now)&&!learner.tactics.threatened(now)&&!learner.towers.dangerous()){
+        if(gameplay&&lastMotionCompleted==0&&now>=recallWatchUntil&&state.enemy()==null&&!learner.dodge.urgent()
+            &&!learner.tactics.defensive(now)&&!learner.tactics.threatened(now)&&!learner.towers.dangerous()){
             var first=navigation.leaveSpawn(controls,state,learner.towers);
             if(first==null)first=navigation.localRecovery(controls,state,learner.towers);
             if(first!=null&&learner.gate.permit(first,controls,state,now,learner.dyrroth.active(),false)){
@@ -570,8 +579,8 @@ public class AgentService extends AccessibilityService {
             if(menu!=null){actLobby(menu);return;}
             motorReason="Fuera de partida · "+lobby.status();report(lobby.status()+" · HUD "+(state.player()==null?"sin héroe":"héroe detectado")+" · minimapa "+(state.map()==null?"sin posición":"visible"));later(120);return;
         }
-        if(state.player()==null&&MatchPolicy.get(controls,"ATTACK")==null){releaseStick();motorReason="HUD/personaje sin confirmar";report("Esperando reaparición o HUD confirmado");later(250);return;}
-        if(now<recallWatchUntil&&state.enemy()==null&&learner.tactics.retreat(now)&&!learner.tactics.threatened(now)){
+        if(now<recallWatchUntil&&state.enemy()==null&&!learner.tactics.threatened(now)
+                &&!learner.dodge.urgent()&&!learner.towers.dangerous()&&(health==null||health.barWidth()<60)){
             report("Retorno en curso · observando pantalla");later(300);return;
         }
         recallWatchUntil=0;
@@ -583,9 +592,36 @@ public class AgentService extends AccessibilityService {
             if(escape!=null&&escape.arm().equals("tower/retreat")&&learner.gate.permit(escape,controls,state,now,learner.dyrroth.active(),false)){act(escape,controls,now);return;}
             releaseStick();later(90);return;
         }
+        var towerExit=learner.towers.guard(null,controls,state,now);
+        if(towerExit!=null&&towerExit.arm().equals("tower/retreat")
+                &&learner.gate.permit(towerExit,controls,state,now,learner.dyrroth.active(),false)){
+            act(towerExit,controls,now);return;
+        }
         var recovery=hudActions.recover(controls,state,now,learner.tactics.threatened(now),learner.towers.dangerous(),learner.tactics.retreat(now));
         if(recovery!=null&&now-lastCapture<650&&learner.gate.permit(recovery,controls,state,now,learner.dyrroth.active(),false)){
             act(recovery,controls,now);return;
+        }
+        // This branch owns the whole decision, including a safe wait. Searching,
+        // upgrades, pursuit and ordinary attack fallbacks cannot override it.
+        if(learner.tactics.defensive(now)){
+            var exit=navigation.withdraw(controls,state,learner.towers);
+            if(exit!=null){
+                var step=exit.move();
+                if(learner.tactics.retreat(now)&&state.enemy()!=null&&state.distance()<.15
+                        &&learner.gate.targetConfirmed(state,now)&&now-lastCapture<650
+                        &&learner.towers.safeDirection(step.dx(),step.dy(),true)
+                        &&controls.stream().anyMatch(p->p.label().startsWith("PATH/")&&p.barWidth()>=10
+                            &&p.x()*step.dx()+p.y()*step.dy()>970)){
+                    var dash=learner.dyrroth.mobility(state,now,step.dx(),step.dy(),"skill2escape","Dyrroth · escape por ruta segura");
+                    if(dash!=null&&learner.gate.permit(dash,controls,state,now,true,true)){
+                        act(dash,controls,now);return;
+                    }
+                }
+                if(learner.gate.permit(exit,controls,state,now,learner.dyrroth.active(),false)){
+                    act(exit,controls,now);return;
+                }
+            }
+            releaseStick();report("Retirada · esperando recuperación o salida segura");later(120);return;
         }
         var mapInspect=hudActions.map(controls,state,now,!motor.moving()&&!learner.tactics.threatened(now)&&!learner.towers.dangerous());
         if(mapInspect!=null&&now-lastCapture<650){act(mapInspect,controls,now);return;}
@@ -1066,6 +1102,9 @@ public class AgentService extends AccessibilityService {
     }
     private void actLobby(MatchPolicy.Move move){
         if(!focused()){awaitClientFocus();return;}
+        if(!TouchGeometry.freshMenu(move,SystemClock.uptimeMillis()-lastCapture)){
+            lobby.discardCandidate();report("Menú · esperando captura actual");later(80);return;
+        }
         final int session=generation;
         Point size=displaySize();
         int fw=frameWidth>0?frameWidth:size.x,fh=frameHeight>0?frameHeight:size.y;
@@ -1083,7 +1122,7 @@ public class AgentService extends AccessibilityService {
         float tx=TouchGeometry.map(move.control().x(),fw,size.x),ty=TouchGeometry.map(move.control().y(),fh,size.y);
         // The MLBB start button is the exact center of its calibrated gold rectangle.
         if(move.name().equals("Buscar partida")){
-            tx=size.x*578f/1536;ty=size.y*575f/691;
+            tx=TouchGeometry.startX(size.x);ty=TouchGeometry.startY(size.y);
         }
         Path path=new Path();path.moveTo(tx,ty);
         if(move.name().equals(LobbyPolicy.SEARCH_ROSTER)){
@@ -1110,7 +1149,7 @@ public class AgentService extends AccessibilityService {
     }
     private boolean retainSafe(long now){
         return learner!=null&&MotorIntent.freshForMovement(now-lastCapture)&&!learner.dodge.urgent()
-            &&!learner.tactics.retreat(now)&&!learner.towers.dangerous()
+            &&!learner.tactics.defensive(now)&&!learner.towers.dangerous()
             &&learner.towers.safeDirection(motor.headingX(),motor.headingY(),false);
     }
     private OnlinePolicy.Choice continueMovement(List<MatchPolicy.Control> controls,OnlinePolicy.State state,long now){

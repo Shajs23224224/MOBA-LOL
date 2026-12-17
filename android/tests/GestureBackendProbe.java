@@ -6,6 +6,7 @@ public final class GestureBackendProbe {
         check(backend.duration(400,true,false)==420&&backend.directSwipe(),"simple direct first swipe");
         check(!backend.stagedProbe()&&backend.rampDuration(950)==140,"first contact uses one compatible finite stroke");
         backend.completed();check(!backend.continuous(),"callback is not visual proof");
+        backend.completed();check(!backend.directSwipe()&&!backend.continuous()&&!backend.stagedProbe(),"unknown motion tries finite hold");
         backend.result(true);check(backend.continuous(),"verified movement promotes");
         check(backend.duration(620,false,false,true)==420,"combat feedback shortened only when continuous");
         check(backend.duration(620,true,false,false)==620,"safe travel interval preserved");
@@ -24,6 +25,15 @@ public final class GestureBackendProbe {
         check(r1!=r2&&r2!=r3&&r3!=r1&&d1!=d2&&d2!=d3,"three observable stationary recovery profiles");
         check(!backend.continuous()&&backend.stagedProbe(),"stationarity enables alternative staged probe without premature promotion");
         backend.failure();check(!backend.continuous()&&backend.profile()!=0&&!backend.stagedProbe(),"cancellation disables split probe");
+        backend.reset();backend.failure();
+        int working=backend.profile();
+        for(int i=0;i<5;i++)backend.completed();
+        backend.result(true);
+        check(!backend.continuous()&&backend.profile()==working,"unknown callbacks do not count as verified recovery");
+        backend.completed();backend.result(true);
+        check(!backend.continuous()&&backend.profile()==working,"hold the working profile until third proof");
+        backend.completed();backend.result(true);
+        check(backend.continuous(),"three verified displacements re-enable continuation");
         check(TouchGeometry.compatible(1536,691,1600,720),"landscape scale");
         check(Math.abs(TouchGeometry.map(578,1536,1600)-602.08)<.1,"start scaled into display");
         check(!TouchGeometry.compatible(1536,691,720,1600),"portrait blocked");
