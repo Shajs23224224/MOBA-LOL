@@ -18,10 +18,17 @@ public final class GestureTestActivity extends Activity {
         TextView title=new TextView(this);title.setText("DIAGNÓSTICO TÁCTIL AION\nNo toques la pantalla durante la prueba. Se comprueba un contacto sostenido real en esta pantalla, no en el juego.");root.addView(title);
         finite=new Button(this);finite.setText("1 · Probar gesto sostenido 1 s");root.addView(finite);
         continued=new Button(this);continued.setText("2 · Probar continuación 500 + 500 ms");root.addView(continued);
-        result=new TextView(this);result.setTextIsSelectable(true);result.setText("Activa el servicio AION en Accesibilidad antes de probar.");root.addView(result);
+        result=new TextView(this);result.setTextIsSelectable(true);root.addView(result);
         pad=new Pad();root.addView(pad,new LinearLayout.LayoutParams(-1,0,1));
         finite.setOnClickListener(v->run(false));continued.setOnClickListener(v->run(true));
         setContentView(root);
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(!testing&&result.length()==0){
+            result.setText(AgentService.instance==null?"AION no está conectado. Revisa Accesibilidad.":
+                "Servicio conectado. Pulsa la prueba 1 y después la prueba 2.");
+        }
     }
     private void run(boolean continuous){
         if(testing)return;

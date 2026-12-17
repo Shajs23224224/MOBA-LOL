@@ -1,5 +1,7 @@
 """Regression guard for the Android menu path, not a physical touch test."""
 from pathlib import Path
+import subprocess
+import tempfile
 from xml.etree import ElementTree
 root = Path(__file__).resolve().parents[1] / "app/src/main"
 source = (root / "java/org/aion/mobile/AgentService.java").read_text()
@@ -75,3 +77,17 @@ assert "dispatchGesture(new GestureDescription.Builder().addStroke(continuation)
 assert "HudVision.add(copy,controls,reader,startup)" in source
 assert "MiniMapVision.safeSpawn(map)" in hud and "LobbyPolicy.dismissControl(out" in hud
 print("Startup: verified spawn fast path, staged joystick, callback ownership and fallback")
+
+mobile = root / "java/org/aion/mobile"
+session = (mobile / "SessionActivity.java").read_text()
+assert "Settings.ACTION_ACCESSIBILITY_SETTINGS" in session and "Settings.Secure.put" not in session
+assert "box.addView(connection)" in session and "requestActivation(true)" in session
+assert "activation.cancel()" in session.split("void onPause()", 1)[1]
+confirm = session.split('setPositiveButton("Tengo autorización"', 1)[1]
+assert session.count("service.begin(") == 1
+assert confirm.index("readAccess()") < confirm.index("service.begin(") < confirm.index("startActivity(game)")
+assert "if(instance==this)" in section("public boolean onUnbind(", "void begin(")
+with tempfile.TemporaryDirectory() as out:
+    subprocess.run(["javac", "-d", out, mobile / "SessionActivation.java",
+                    Path(__file__).with_name("SessionActivationProbe.java")], check=True)
+    subprocess.run(["java", "-cp", out, "org.aion.mobile.SessionActivationProbe"], check=True)

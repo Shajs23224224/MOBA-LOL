@@ -2,17 +2,25 @@ package org.aion.mobile;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.widget.*;
 import java.util.*;
+import static org.aion.mobile.SessionActivation.*;
 
 public class SessionActivity extends Activity {
     private final Handler handler = new Handler();
-    private TextView target, status, perception, evaluation;
+    private TextView target, connection, status, perception, evaluation;
+    private final SessionActivation activation=new SessionActivation();
+    private boolean returningFromSettings;
+    private String serviceLabel;
     private volatile boolean importing;
     private Button start;
     private Spinner modes; private Switch repeat;
@@ -25,13 +33,16 @@ public class SessionActivity extends Activity {
             status.setText(AgentService.status);
             evaluation.setText(AgentService.running()?AgentService.performanceStatus:getSharedPreferences("online_v1_"+pkg(),MODE_PRIVATE).getString("evaluation_summary","Sin resultados guardados todavía."));
             perception.setText(AgentService.visionStatus+"\n"+AgentService.teamStatus+"\nTexto reconocido (última lectura):\n"+AgentService.screenText);
-            modes.setEnabled(!AgentService.running()); repeat.setEnabled(!AgentService.running());
-            start.setText(AgentService.running() ? "DETENER" : "ACTIVAR INTELIGENCIA ARTIFICIAL");
+            Access access=readAccess();
+            if(activation.waiting())advance(activation.poll(access,SystemClock.uptimeMillis()),access);
+            renderActivation(access);
             handler.postDelayed(this, 500);
         }
     };
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        returningFromSettings=saved!=null&&saved.getBoolean("activation_settings");
+        serviceLabel=getApplicationInfo().loadLabel(getPackageManager())+" · Control del cliente";
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(28,36,28,24);
@@ -43,11 +54,11 @@ public class SessionActivity extends Activity {
         Button choose = new Button(this);
         choose.setText("Elegir cliente autorizado");
         box.addView(choose);
-        choose.setOnClickListener(v -> choose());
+        choose.setOnClickListener(v -> {activation.cancel();choose();});
         Button settings = new Button(this);
         box.addView(settings);
         settings.setText("Abrir accesibilidad de Android");
-        settings.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        settings.setOnClickListener(v -> openSettings(false));
         Button gestureTest=new Button(this);gestureTest.setText("PRUEBA REAL DE GESTOS (ANDROID)");box.addView(gestureTest);
         gestureTest.setOnClickListener(v->{
             if(AgentService.running()){AgentService.status="Detén AION antes de probar los gestos.";return;}
@@ -69,24 +80,18 @@ public class SessionActivity extends Activity {
         TextView hero=new TextView(this);hero.setText("Héroe preferido: Dyrroth · si no está disponible, AION esperará.");box.addView(hero);
         repeat=new Switch(this);repeat.setText("Buscar otra partida al terminar");repeat.setChecked(getPreferences(MODE_PRIVATE).getBoolean("repeat",true));box.addView(repeat);
         repeat.setOnCheckedChangeListener((v,checked)->getPreferences(MODE_PRIVATE).edit().putBoolean("repeat",checked).apply());
+        connection=new TextView(this);
+        connection.setTextSize(16);
+        connection.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        connection.setPadding(8,8,8,8);
+        box.addView(connection);
         start = new Button(this);
         box.addView(start);
         start.setOnClickListener(v -> {
-            if(importing)return;
-            if (AgentService.running()) { AgentService.instance.stop("Sesión detenida."); return; }
-            if (pkg().isEmpty()) { choose(); return; }
-            if (AgentService.instance == null) { AgentService.status = "Habilita AION en Accesibilidad."; return; }
-            Intent game = getPackageManager().getLaunchIntentForPackage(pkg());
-            if (game == null) { AgentService.status = "El cliente ya no está disponible."; return; }
-            new AlertDialog.Builder(this).setTitle("Sesión autorizada")
-                .setMessage("Modo seleccionado: "+available[modes.getSelectedItemPosition()].title+" · Héroe: Dyrroth.\n\nActiva AION solo en un cliente propio o en un entorno donde el operador permita explícitamente el control y aprendizaje automatizados. No lo uses en partidas públicas sin ese permiso.")
-                .setNegativeButton("Cancelar",null)
-                .setPositiveButton("Tengo autorización",(d,w)->{
-                    if(AgentService.instance==null)return;
-                    AgentService.instance.begin(pkg(),available[modes.getSelectedItemPosition()],repeat.isChecked());
-                    try { startActivity(game); }
-                    catch (RuntimeException err) { AgentService.instance.stop("Android no pudo abrir el cliente."); }
-                }).show();
+            if(AgentService.running())AgentService.instance.stop("Sesión detenida.");
+            else if(activation.waiting())activation.cancel();
+            else requestActivation(false);
+            renderActivation(readAccess());
         });
         Button export = new Button(this);box.addView(export);export.setText("EXPORTAR EXPERIENCIAS JSONL");
         export.setOnClickListener(v->{
@@ -108,6 +113,101 @@ public class SessionActivity extends Activity {
         TextView help = new TextView(this);
         help.setText("Elige el juego, activa el servicio AION en Accesibilidad y pulsa ACTIVAR INTELIGENCIA ARTIFICIAL. Mantén el juego en primer plano. En partida, AION usa el joystick para avanzar y busca un objetivo visible antes de atacar. Para interrumpir la sesión, toca Detener AION sobre el juego.");
         box.addView(help);
+    }
+    private Access readAccess(){
+        AgentService service=AgentService.instance;
+        if(service!=null){
+            try{
+                AccessibilityServiceInfo info=service.getServiceInfo();
+                if(info==null)return Access.DISCONNECTED;
+                int caps=info.getCapabilities();
+                return SessionActivation.access(true,true,
+                    (caps&AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES)!=0,
+                    (caps&AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)!=0,
+                    Build.VERSION.SDK_INT<30||(caps&AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT)!=0);
+            }catch(RuntimeException unavailable){return Access.DISCONNECTED;}
+        }
+        // Read only to distinguish the Settings switch from the live Android binding.
+        // Do not consider AION TEST or another accessibility provider sufficient.
+        try{
+            String enabled=Settings.Secure.getString(getContentResolver(),Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            ComponentName own=new ComponentName(this,AgentService.class);
+            boolean listed=SessionActivation.listed(enabled,own.flattenToString(),own.flattenToShortString());
+            return SessionActivation.access(listed,false,false,false,false);
+        }catch(SecurityException unavailable){return Access.DISCONNECTED;}
+    }
+    private void renderActivation(Access access){
+        boolean running=AgentService.running(),waiting=activation.waiting();
+        String label=waiting?"Esperando la conexión de Android…":switch(access){
+            case READY -> running?"AION está activo":"Accesibilidad conectada · Listo para iniciar";
+            case OFF -> "Falta activar AION en Accesibilidad";
+            case DISCONNECTED -> "Android aún no ha conectado el servicio de AION";
+            case INCOMPLETE -> "Conexión incompleta · Revisa Accesibilidad";
+        };
+        if(!label.contentEquals(connection.getText())){
+            connection.setTextColor(access==Access.READY?0xff80e6c0:0xffffcf75);
+            connection.setText(label);
+        }
+        modes.setEnabled(!running&&!waiting);repeat.setEnabled(!running&&!waiting);
+        String action=running?"DETENER":waiting?"CANCELAR ESPERA":"ACTIVAR INTELIGENCIA ARTIFICIAL";
+        if(!action.contentEquals(start.getText()))start.setText(action);
+    }
+    private void openSettings(boolean resumeActivation){
+        activation.cancel();
+        returningFromSettings=resumeActivation;
+        try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+        catch(RuntimeException e){
+            returningFromSettings=false;
+            showError("Abre Ajustes → Accesibilidad → Aplicaciones instaladas y selecciona "+serviceLabel+".");
+        }
+    }
+    private void requestActivation(boolean fromSettings){
+        if(AgentService.running())return;
+        if(importing){showError("Espera a que termine la importación del modelo.");return;}
+        if(pkg().isEmpty()){choose();return;}
+        Access access=readAccess();
+        advance(activation.request(access,SystemClock.uptimeMillis(),fromSettings),access);
+    }
+    private void advance(Step step,Access access){
+        if(step==Step.NONE||step==Step.WAIT||isFinishing()||isDestroyed()||AgentService.running())return;
+        if(step==Step.CONFIRM){confirmSession();return;}
+        String instructions="En Accesibilidad, abre Aplicaciones instaladas o Servicios instalados y selecciona «"+serviceLabel+"». ";
+        instructions+=step==Step.SETTINGS?"Actívalo y vuelve a AION.":"Si está activado, apágalo y vuelve a encenderlo. Luego regresa a AION.";
+        String title=step==Step.SETTINGS?"Activa el servicio de AION":access==Access.INCOMPLETE?
+            "Faltan funciones de accesibilidad":"Android no conectó el servicio";
+        new AlertDialog.Builder(this).setTitle(title)
+            .setMessage(instructions+"\n\nEste acceso permite observar la pantalla y enviar gestos. AION te pedirá confirmar la sesión antes de empezar.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Abrir accesibilidad",(d,w)->openSettings(true)).show();
+    }
+    private void showError(String message){
+        AgentService.status=message;
+        new AlertDialog.Builder(this).setTitle("No se pudo iniciar AION").setMessage(message)
+            .setPositiveButton("Entendido",null).show();
+    }
+    private void confirmSession(){
+        String client=pkg();
+        Intent game=getPackageManager().getLaunchIntentForPackage(client);
+        if(game==null){showError("El cliente seleccionado ya no está disponible. Pulsa Elegir cliente autorizado.");return;}
+        LobbyPolicy.Mode mode=LobbyPolicy.Mode.values()[modes.getSelectedItemPosition()];
+        boolean again=repeat.isChecked();
+        new AlertDialog.Builder(this).setTitle("Confirmar sesión")
+            .setMessage(client+"\n"+mode.title+" · Dyrroth\n\nActiva AION solo en un cliente propio o en un entorno donde el operador permita explícitamente el control y aprendizaje automatizados. No lo uses en partidas públicas sin ese permiso.")
+            .setNegativeButton("Cancelar",null)
+            .setPositiveButton("Tengo autorización",(d,w)->{
+                AgentService service=AgentService.instance;
+                Access access=readAccess();
+                if(service==null||access!=Access.READY){advance(Step.RECONNECT,access);return;}
+                if(AgentService.running())return;
+                if(importing||!client.equals(pkg())){showError("La configuración cambió. Vuelve a iniciar la sesión.");return;}
+                try{
+                    service.begin(client,mode,again);
+                    startActivity(game);
+                }catch(RuntimeException e){
+                    if(AgentService.running())service.stop("Inicio interrumpido.");
+                    showError("No se pudo iniciar la sesión con "+client+" ("+e.getClass().getSimpleName()+").");
+                }
+            }).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
@@ -166,6 +266,19 @@ public class SessionActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Cliente autorizado · Mobile Legends: Bang Bang").setItems(labels, (dlg,i) ->
             getPreferences(MODE_PRIVATE).edit().putString("client",apps.get(i).activityInfo.packageName).apply()).show();
     }
-    @Override protected void onResume() { super.onResume(); handler.post(refresh); }
-    @Override protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
+    @Override protected void onSaveInstanceState(Bundle out){
+        out.putBoolean("activation_settings",returningFromSettings);
+        super.onSaveInstanceState(out);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if(returningFromSettings){
+            returningFromSettings=false;
+            requestActivation(true);
+        }
+        handler.removeCallbacks(refresh);handler.post(refresh);
+    }
+    @Override protected void onPause() {
+        handler.removeCallbacks(refresh);activation.cancel();super.onPause();
+    }
 }

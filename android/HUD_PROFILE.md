@@ -1,4 +1,15 @@
-# AION — perfil del Galaxy A21s (0.49.0)
+# AION — perfil del Galaxy A21s (0.49.1)
+
+## Activar una sesión
+
+1. Abre **Sesión autónoma**, revisa el cliente seleccionado y pulsa **Activar inteligencia artificial**.
+2. Si falta el servicio, toca **Abrir accesibilidad** en el aviso. En **Aplicaciones instaladas** o **Servicios instalados**, elige **AION · Control del cliente** y activa el interruptor. Este acceso permite observar la pantalla y enviar gestos.
+3. Vuelve a AION. La aplicación espera hasta seis segundos a que Android conecte el servicio. Si el interruptor ya estaba encendido y la conexión no llega, desactívalo y actívalo de nuevo.
+4. Cuando aparezca **Confirmar sesión**, revisa el cliente y el modo. Confirma únicamente si tienes autorización. También puedes cancelar y usar **Prueba real de gestos** para comprobar el servicio dentro de AION.
+
+La versión de prueba usa el nombre **AION TEST · Control del cliente** y tiene un interruptor independiente.
+
+## Controles
 
 Referencia de pantalla horizontal: 1536 × 691. Los puntos son centros de contacto,
 con origen en la esquina superior izquierda; se escalan para la resolución de

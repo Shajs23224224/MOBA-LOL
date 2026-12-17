@@ -265,7 +265,19 @@ public class AgentService extends AccessibilityService {
         badge=view;
     }
     static boolean running(){ return instance!=null && !instance.target.isEmpty(); }
-    @Override protected void onServiceConnected(){ instance=this; status="Accesibilidad lista."; }
+    @Override protected void onServiceConnected(){
+        super.onServiceConnected();
+        instance=this;
+        status="Accesibilidad conectada.";
+    }
+    @Override public boolean onUnbind(android.content.Intent intent){
+        if(instance==this){
+            instance=null;
+            if(!target.isEmpty())stop("Accesibilidad desconectada. Sesión detenida.");
+            else status="Accesibilidad desconectada.";
+        }
+        return super.onUnbind(intent);
+    }
     void begin(String pkg,LobbyPolicy.Mode mode,boolean repeat){
         stop("Abriendo cliente autorizado…");
         lobby=new LobbyPolicy(mode,repeat);
@@ -314,7 +326,12 @@ public class AgentService extends AccessibilityService {
         if(badge!=null){getSystemService(android.view.WindowManager.class).removeViewImmediate(badge);badge=null;}
         status=reason+" · "+motionTrace.summary()+" · "+motorReason+(lastObservation.isEmpty()?"":" Última observación: "+lastObservation); }
     @Override public void onInterrupt(){stop("Android interrumpió la sesión.");}
-    @Override public void onDestroy(){stop("Servicio desconectado.");instance=null;if(ocr!=null)ocr.close();if(objects!=null)objects.close();vision.shutdown();hudWorker.shutdown();disk.shutdown();super.onDestroy();}
+    @Override public void onDestroy(){
+        if(instance==this)instance=null;
+        if(!target.isEmpty())stop("Servicio desconectado.");
+        if(ocr!=null)ocr.close();if(objects!=null)objects.close();
+        vision.shutdown();hudWorker.shutdown();disk.shutdown();super.onDestroy();
+    }
     private void later(long ms){ui.removeCallbacks(tick);ui.postDelayed(tick,ms);}
     private boolean matches(AccessibilityNodeInfo n){return n!=null && target.contentEquals(n.getPackageName()==null?"":n.getPackageName());}
     boolean canGesture(){
