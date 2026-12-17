@@ -361,6 +361,11 @@ final class LobbyPolicy {
         if(has(c,"HUD/QUEUE_SCREEN"))return "EN COLA";
         if(has(c,"HUD/ROOM_SCREEN"))return "SALA";
         if(has(c,"HUD/HOME_SCREEN"))return "INICIO";
+        if(has(c,"HUD/DRAFT_SCREEN")){
+            if(has(c,"HUD/DYRROTH_DIM"))return "OCUPADO";
+            if(has(c,"HUD/PROFILE_LOCK","HUD/DYRROTH_RING"))return "VISTA PREVIA";
+            return has(c,"HUD/DYRROTH_PORTRAIT")?"DYRROTH":"BUSCANDO";
+        }
         return "";
     }
     boolean needsHomeLabel(List<Control> c){
@@ -395,6 +400,47 @@ final class LobbyPolicy {
     }
     static boolean fixedDraftName(List<Control> c,int w,int h){
         return has(c,"HUD/DRAFT_SCREEN")&&c.stream().anyMatch(x->x.x()>w*.23&&x.x()<w*.42&&x.y()>0&&x.y()<h*.115&&x.label().matches("DYRROTH( COMBATIENTE)?"));
+    }
+    static boolean draftNeedsText(List<Control> c,int w,int h){
+        if(has(c,"HUD/ROSTER_PICK"))
+            return !has(c,"HUD/DYRROTH_PORTRAIT","HUD/DYRROTH_RING","HUD/DYRROTH_DIM");
+        return !has(c,"HUD/DYRROTH_RING")&&!fixedDraftName(c,w,h);
+    }
+    private Move scrollRoster(long now,int w,int h){
+        if(rosterSwipes>=12)return waitFor("Esperando a Dyrroth en la lista de héroes");
+        // Reverse after six swipes in case we started midway down the list.
+        boolean lowerRows=rosterSwipes<6;
+        Control origin=new Control("HERO_LIST",Math.round(w*.84f),Math.round(h*(lowerRows?.69f:.31f)));
+        if(propose(SEARCH_ROSTER,origin,now,w)==null)return null;
+        return new Move(SEARCH_ROSTER,origin,0,lowerRows?-.38f:.38f,420);
+    }
+    private Move visualDraft(List<Control> c,long now,int w,int h){
+        if(has(c,BAN)||loading(c)||result(c)||acceptance(c)||dismissControl(c,w,h)!=null
+            ||has(c,"DESBLOQUEAR","UNLOCK","HUD/FIXED_PROFILE")||phase==Phase.LOADING)
+            return waitFor("Esperando turno de selección");
+        if(has(c,"DYRROTH BANEADO","DYRROTH BANNED","DYRROTH NO DISPONIBLE","DYRROTH UNAVAILABLE","HUD/DYRROTH_DIM"))
+            return waitFor("Dyrroth no disponible");
+        if(has(c,"HUD/ROSTER_PICK")){
+            // A grey button never authorizes a lock, including during the
+            // animation after a completed Android gesture.
+            if(phase==Phase.LOCKED||has(c,"HUD/PROFILE_LOCK","HUD/DYRROTH_RING")
+                ||heroTapped&&now-heroAt<1500)return waitFor("Esperando vista previa de Dyrroth");
+            phase=Phase.DRAFT;
+            Control face=region(c,w,h,.80,.95,.10,.83,"HUD/DYRROTH_PORTRAIT");
+            if(face!=null){
+                lockWasVisible=true;
+                return propose("Seleccionar Dyrroth",face,now,w);
+            }
+            if(has(c,"HUD/DYRROTH_PORTRAIT","DYRROTH"))return waitFor("Verificando retrato de Dyrroth");
+            return scrollRoster(now,w,h);
+        }
+        // A name underneath a roster tile is never proof of the preview.
+        // Require the matching highlighted portrait or the separate title.
+        Control lock=region(c,w,h,.80,.95,.88,.99,"HUD/PROFILE_LOCK");
+        if(lock==null||draftNeedsText(c,w,h))return waitFor("Verificando héroe y Fijar");
+        if(last.equals("Confirmar Dyrroth / HUD/PROFILE_LOCK")&&now-lastAt<1000)return waitFor("Verificando héroe fijado");
+        note="Fijar Dyrroth";
+        return new Move("Confirmar Dyrroth",lock,0,0,90);
     }
     Move plan(List<Control> c,long now,int w,int h){
         Move candidate=planObserved(c,now,w,h);
@@ -454,12 +500,7 @@ final class LobbyPolicy {
             phase=Phase.ROOM;played=finished=false;
             return propose("Buscar partida",start,now,w);
         }
-        if(fixedDraftName(c,w,h)&&has(c,"HUD/PROFILE_LOCK")&&dismissControl(c,w,h)==null
-            &&!loading(c)&&!has(c,BAN)){
-            if(last.equals("Confirmar Dyrroth / HUD/PROFILE_LOCK")&&now-lastAt<750)return waitFor("Verificando héroe fijado");
-            Control lock=unique(c,w,h,"HUD/PROFILE_LOCK");
-            if(lock!=null){note="Fijar Dyrroth confirmado";return new Move("Confirmar Dyrroth",lock,0,0,90);}
-        }
+        if(has(c,"HUD/DRAFT_SCREEN"))return visualDraft(c,now,w,h);
         boolean isHome=home(c),isResult=result(c)||(played||finished)&&words(c,"COMPARTIR","SHARE")&&gold(c,w,h,.67,.99,.79,.99)!=null,isLoad=loading(c),isDraft=draft(c),isAccept=acceptance(c);
         boolean isSelector=!isHome&&!isDraft&&!isAccept&&!isLoad&&!isResult&&selector(c);
         boolean room=has(c,START)||roomEvidence(c)||words(c,"CLASIFICATORIA FLEXIBLE","JUEGA 2 PARTIDA");
@@ -547,15 +588,7 @@ final class LobbyPolicy {
                 Control filter=unique(c,w,h,"COMBATIENTE","COMBATIENTES","LUCHADOR","FIGHTER","FIGHTERS");
                 if(filter!=null)return propose("Filtrar combatientes",filter,now,w);
             }
-            if(isDraft && (lock!=null || has(c,DRAFT)) && rosterSwipes<12){
-                // Swiping upward reveals lower rows. Reverse to cover earlier rows
-                // if the list was already scrolled when the draft opened.
-                boolean lowerRows=rosterSwipes<6;
-                Control origin=new Control("HERO_LIST",Math.round(w*.84f),Math.round(h*(lowerRows?.69f:.31f)));
-                Move confirmed=propose(SEARCH_ROSTER,origin,now,w);
-                if(confirmed!=null)return new Move(SEARCH_ROSTER,origin,0,lowerRows?-.38f:.38f,420);
-                return null;
-            }
+            if(isDraft&&(lock!=null||has(c,DRAFT)))return scrollRoster(now,w,h);
             return waitFor("Esperando a Dyrroth en la lista de héroes");
         }
         Control fixedCard=fixedModeCard(c,w,h);

@@ -251,6 +251,9 @@ public class AgentService extends AccessibilityService {
             String detail=motorReason.startsWith("Fase ")?motorReason.substring(5):
                 motorReason.startsWith("Menú: Aceptar partida")?"ENTRAR":
                 motorReason.startsWith("Menú: Buscar partida")?"COMENZAR":
+                motorReason.startsWith("Menú: Seleccionar Dyrroth")?"DYRROTH":
+                motorReason.startsWith("Menú: Confirmar Dyrroth")?"FIJAR":
+                motorReason.startsWith("Menú: "+LobbyPolicy.SEARCH_ROSTER)?"BUSCANDO":
                 motorReason.startsWith("Android aceptó")?"GESTO":motorReason.startsWith("Menú:")?"MENÚ":
                 motorReason.startsWith("Bloqueado")?"BLOQUEADO":motorReason.startsWith("Error")?"ERROR":"VISIÓN";
             badge.setText("Detener AION · "+detail);
@@ -493,9 +496,9 @@ public class AgentService extends AccessibilityService {
             lobby.discardCandidate();requestFreshFrame(now);return;
         }
         String menuPhase=LobbyPolicy.visiblePhase(controls);
-        if(!menuPhase.isEmpty()||LobbyPolicy.fixedDraftName(controls,width,displayHeight)){
+        if(!menuPhase.isEmpty()){
             releaseStick();clearPrefetch();
-            motorReason="Fase "+(menuPhase.isEmpty()?"HÉROE":menuPhase);
+            motorReason="Fase "+menuPhase;
             MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
             if(entry!=null){actLobby(entry);return;}
             report(lobby.status());later(120);return;
@@ -901,8 +904,8 @@ public class AgentService extends AccessibilityService {
             copy.recycle();decide(controls);return;
         }
         if(MatchPolicy.get(controls,"HUD/DRAFT_SCREEN")!=null){
-            if(LobbyPolicy.fixedDraftName(controls,frameWidth,frameHeight)){copy.recycle();decide(controls);return;}
-            readDraftHeader(copy,controls,session);return;
+            if(!LobbyPolicy.draftNeedsText(controls,frameWidth,frameHeight)){copy.recycle();decide(controls);return;}
+            readDraftText(copy,controls,session);return;
         }
         if(MatchPolicy.get(controls,"HUD/ROOM_SCREEN")!=null){
             if(lobby.needsRoomHeader(controls,frameWidth,frameHeight)){
@@ -1027,23 +1030,35 @@ public class AgentService extends AccessibilityService {
                 copy.recycle();decide(controls);
             });
     }
-    private void readDraftHeader(Bitmap copy,List<MatchPolicy.Control> controls,int session){
+    private void readDraftText(Bitmap copy,List<MatchPolicy.Control> controls,int session){
         if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
-        int w=copy.getWidth(),h=copy.getHeight(),l=(int)(w*.24),r=(int)(w*.42),t=0,b=(int)(h*.085);
+        // Never mix the list of names with the title of the selected hero.
+        boolean roster=MatchPolicy.get(controls,"HUD/ROSTER_PICK")!=null;
+        int w=copy.getWidth(),h=copy.getHeight(),l=(int)(w*(roster?.79:.24)),r=(int)(w*(roster?.96:.42));
+        int t=roster?(int)(h*.10):0,b=(int)(h*(roster?.875:.085)),scale=roster?2:3;
         Bitmap crop=Bitmap.createBitmap(copy,l,t,r-l,b-t);
-        Bitmap big=Bitmap.createScaledBitmap(crop,crop.getWidth()*3,crop.getHeight()*3,true);
+        Bitmap big=Bitmap.createScaledBitmap(crop,crop.getWidth()*scale,crop.getHeight()*scale,true);
         if(crop!=copy&&crop!=big)crop.recycle();
         final long op=watch("OCR nombre de héroe",1600);
         ocr.process(InputImage.fromBitmap(big,0)).addOnCompleteListener(task->{
             big.recycle();
             if(!done(op,session)){copy.recycle();return;}
             if(task.isSuccessful())for(Text.TextBlock block:task.getResult().getTextBlocks())for(Text.Line line:block.getLines()){
-                Rect bounds=line.getBoundingBox();if(bounds==null)continue;
-                String label=MatchPolicy.normalize(line.getText());
-                if(label.matches("DYRROTH( COMBATIENTE)?"))controls.add(new MatchPolicy.Control(label,l+bounds.centerX()/3,t+bounds.centerY()/3));
+                for(Text.Element element:line.getElements()){
+                    Rect bounds=element.getBoundingBox();if(bounds==null||!MatchPolicy.normalize(element.getText()).equals("DYRROTH"))continue;
+                    MatchPolicy.Control name=new MatchPolicy.Control("DYRROTH",l+bounds.centerX()/scale,t+bounds.centerY()/scale);
+                    controls.add(name);
+                    if(roster){
+                        int dw=Math.min(768,w),dh=Math.round(dw*h/(float)w);
+                        Bitmap small=Bitmap.createScaledBitmap(copy,dw,dh,true);
+                        int[] pixels=new int[dw*dh];small.getPixels(pixels,0,dw,0,0,dw,dh);
+                        if(small!=copy)small.recycle();
+                        MatchPolicy.Control face=LobbyVision.portrait(pixels,dw,dh,w,h,name);
+                        if(face.label().equals("HUD/DYRROTH_PORTRAIT"))controls.add(face);
+                    }
+                }
             }
-            if(LobbyPolicy.fixedDraftName(controls,w,h)){copy.recycle();decide(controls);return;}
-            readLobby(copy,controls,session);
+            copy.recycle();decide(controls);
         });
     }
     private void readRoomHeader(Bitmap copy,List<MatchPolicy.Control> controls,int session){

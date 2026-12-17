@@ -361,11 +361,27 @@ final class LobbyVision {
         }
         return out;
     }
-    // Dyrroth preview has four vertically arranged purple skill discs, a
-    // dark roster on the right and an active gold Fijar bar beneath it.
-    // The actual name must still be confirmed by targeted OCR.
+    private static boolean greyLock(int p){
+        int r=p>>16&255,g=p>>8&255,b=p&255;
+        return g>105&&g<186&&Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<28;
+    }
+    // Before a pick, the hero tab and roster are already visible, but
+    // there are no skill discs and the disabled Fijar bar sits higher.
     static List<Control> fixedDraftControls(int[] px,int w,int h,int sw,int sh){
         if(w<200||h<90||px.length!=w*h)return List.of();
+        boolean grey=fraction(px,w,h,1229,625,1450,654,LobbyVision::greyLock)>.78;
+        if(grey&&fraction(px,w,h,1225,34,1338,48,p->(p>>8&255)>(p>>16&255)+36&&(p&255)>118)>.34
+            &&fraction(px,w,h,1194,328,1215,354,p->light(p)>125)>.055
+            &&fraction(px,w,h,1222,65,1471,600,p->light(p)<96)>.59){
+            var out=new ArrayList<Control>();
+            out.add(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2));
+            out.add(new Control("HUD/ROSTER_PICK",Math.round(sw*1284f/1536),Math.round(sh*341f/691)));
+            Control face=DyrrothVision.rosterFace(px,w,h,sw,sh);
+            if(face!=null)out.add(face);
+            return out;
+        }
+        // The preview has four purple discs, a dark roster and active gold Fijar.
+        // Confirm the portrait's own selection ring or read the header separately.
         int discs=0;
         for(double cy:new double[]{.44,.555,.672,.789}){
             int count=0,total=0;
@@ -383,8 +399,12 @@ final class LobbyVision {
         for(int y=(int)(h*.10);y<h*.84;y+=2)
             for(int x=(int)(w*.79);x<w*.99;x+=2){if(light(px[y*w+x])<100)dark++;roster++;}
         if(n==0||goldCount<n*.75||roster==0||dark<roster*.65)return List.of();
-        return List.of(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2),
-            new Control("HUD/PROFILE_LOCK",Math.round(sw*1340f/1536),Math.round(sh*656f/691),100));
+        var out=new ArrayList<Control>();
+        out.add(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2));
+        out.add(new Control("HUD/PROFILE_LOCK",Math.round(sw*1340f/1536),Math.round(sh*656f/691),100));
+        Control face=DyrrothVision.rosterFace(px,w,h,sw,sh);
+        if(face!=null&&face.label().equals("HUD/DYRROTH_RING"))out.add(face);
+        return out;
     }
     static List<Control> fixedControls(int[] px,int w,int h,int sw,int sh){
         List<Control> entry=fixedEntryControls(px,w,h,sw,sh);

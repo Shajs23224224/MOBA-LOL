@@ -82,6 +82,44 @@ final class LobbySequenceProbe {
         check(accept!=null&&accept.name().equals("Aceptar partida"),"Enter supersedes queue");
         System.out.println("Ranked visual sequence, mode mismatch, dim room, queue, cancellation and immediate Entrar OK");
     }
+    private static void visualPick(List<Control> preview){
+        var screen=new Control("HUD/DRAFT_SCREEN",768,345);
+        var roster=new Control("HUD/ROSTER_PICK",1284,341);
+        var face=new Control("HUD/DYRROTH_PORTRAIT",1284,131);
+        var ring=new Control("HUD/DYRROTH_RING",1284,131);
+        var pick=list(screen,roster,face,c("Fijar",1340,640));
+        check(!LobbyPolicy.draftNeedsText(pick,W,H),"portrait bypasses OCR");
+        var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        wait(new LobbyPolicy(LobbyPolicy.Mode.MANUAL,true),pick,1000,"manual selection");
+        wait(p,list(screen,roster,face,c("Fase de veto",500,60)),1500,"ban phase");
+        wait(p,list(screen,roster,face,c("Cerrar aviso",1280,110)),2300,"notice covers portrait");
+        wait(p,list(screen,roster,new Control("HUD/DYRROTH_DIM",1284,131)),3000,"taken hero");
+        var tap=step(p,pick,4000,"Seleccionar Dyrroth");
+        check(tap.control()==face&&TouchGeometry.lobbyAllowed(tap,W,H,false),"pick the actual portrait");
+        check(!p.dyrrothConfirmed(),"tap is not a lock");
+        wait(p,pick,4600,"let the preview animate");
+        step(p,pick,6700,"Seleccionar Dyrroth");
+        wait(p,list(screen,roster,ring,c("Dyrroth",435,33),c("Fijar",1340,640)),7300,"grey lock");
+        var wrong=new ArrayList<>(preview);wrong.add(c("Dyrroth",1284,196));wrong.add(c("Layla",435,33));
+        wait(p,wrong,8000,"roster text with another preview");
+        var selected=new ArrayList<>(preview);selected.add(ring);
+        check(!LobbyPolicy.draftNeedsText(selected,W,H),"verified ring bypasses OCR");
+        var lock=p.plan(selected,8900,W,H);
+        check(lock!=null&&lock.name().equals("Confirmar Dyrroth")&&TouchGeometry.lobbyAllowed(lock,W,H,false),"gold lock");
+        p.completed(lock,8990);
+        wait(p,selected,9050,"no instant repeat");
+        check(p.plan(selected,10100,W,H)!=null,"retry if gold remains visible");
+        var unlocked=new ArrayList<>(selected);unlocked.add(c("Desbloquear",1340,656));
+        wait(p,unlocked,11200,"never undo lock");
+        var missing=list(screen,roster);
+        check(LobbyPolicy.draftNeedsText(missing,W,H),"local roster OCR fallback");
+        var scroll=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        step(scroll,missing,1000,LobbyPolicy.SEARCH_ROSTER);
+        var next=new Control("HUD/DYRROTH_PORTRAIT",1403,277);
+        check(scroll.plan(pick,2200,W,H)==null,"first observation");
+        check(step(scroll,list(screen,roster,next),2600,"Seleccionar Dyrroth").control()==next,"track shifted row");
+        System.out.println("Draft: visible portrait, delayed selection, dim, ban, other preview, ring, lock, unlock and scroll OK");
+    }
     public static void main(String[] args)throws Exception{
         int pw=768,ph=346;int[] promo=new int[pw*ph];Arrays.fill(promo,0xff10151d);
         for(int y=53;y<280;y++)for(int x=180;x<588;x++)promo[y*pw+x]=0xffc49a42;
@@ -134,6 +172,7 @@ final class LobbySequenceProbe {
         for(int y=(int)(dh*.925);y<dh*.975;y++)for(int x=(int)(dw*.81);x<dw*.935;x++)draftPixels[y*dw+x]=0xffffd565;
         var draftProfile=new ArrayList<>(LobbyVision.fixedDraftControls(draftPixels,dw,dh,1536,691));
         check(draftProfile.size()==2,"draft geometry");
+        visualPick(draftProfile);
         var pick=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         draftProfile.add(c("Dyrroth",1285,195));
         check(!LobbyPolicy.fixedDraftName(draftProfile,1536,691),"roster name alone not selected");

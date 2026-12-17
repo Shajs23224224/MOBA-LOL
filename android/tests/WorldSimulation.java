@@ -174,14 +174,15 @@ final class WorldSimulation {
             throw new AssertionError("real capture did not produce sustained joystick: "+action);
         System.out.println("Real screenshot: "+action.move());
     }
-    // Optional private input in order: home, room, queue, found. Exercise
-    // the same pixel profiles and service decision loop without injecting OCR.
+    // Optional private input: home, room, queue, found, then optionally
+    // the unselected roster and Dyrroth preview. Do not inject OCR.
     static void lobbyCaptures(String[] args)throws Exception{
-        check(args.length==5,"--lobby requires four capture paths");
-        String[] expected={"Abrir Clasificatoria","Buscar partida",null,"Aceptar partida"};
+        check(args.length==5||args.length==7,"--lobby requires four or six capture paths");
+        String[] expected={"Abrir Clasificatoria","Buscar partida",null,"Aceptar partida",
+            "Seleccionar Dyrroth","Confirmar Dyrroth"};
         for(int w:new int[]{384,768}){
             var a=new SimulatedAgent();
-            for(int i=0;i<expected.length;i++){
+            for(int i=0;i<args.length-1;i++){
                 var img=javax.imageio.ImageIO.read(new java.io.File(args[i+1]));
                 int sw=img.getWidth(),sh=img.getHeight(),h=Math.round(w*sh/(float)sw);
                 a.frameWidth=sw;a.frameHeight=sh;
@@ -194,10 +195,17 @@ final class WorldSimulation {
                 var controls=LobbyVision.fixedControls(px,w,h,sw,sh);
                 check(!LobbyPolicy.visiblePhase(controls).isEmpty(),"unrecognized frame "+i);
                 check(!a.lobby.needsHomeLabel(controls)&&!a.lobby.needsRoomHeader(controls,sw,sh),"unnecessary OCR");
+                if(i>=4)check(!LobbyPolicy.draftNeedsText(controls,sw,sh),"roster or preview missed");
                 for(int n=0;n<(i==2?8:2);n++){
                     check(a.frame(controls,2000+5000*i+n*550,25)==null,"unexpected combat");
                     String actual=a.menu==null?null:a.menu.name();
-                    check(Objects.equals(actual,n==(i==3?0:1)?expected[i]:null),"frame "+i+" "+actual+" "+a.message);
+                    int tapFrame=(i==3||i==5)?0:1;
+                    check(Objects.equals(actual,n==tapFrame?expected[i]:null),"frame "+i+" "+actual+" "+a.message);
+                    if(a.menu!=null&&i>=4){
+                        Control target=a.menu.control();
+                        int x=i==4?1284:1340,y=i==4?131:656;
+                        check(Math.hypot(target.x()*1536.0/sw-x,target.y()*691.0/sh-y)<9,"wrong draft position");
+                    }
                 }
                 System.out.println(w+" "+LobbyPolicy.visiblePhase(controls)+" "+expected[i]);
             }

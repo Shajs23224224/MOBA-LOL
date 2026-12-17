@@ -6,6 +6,71 @@ import static org.aion.mobile.MatchPolicy.*;
 /** Finds the three purple skill discs on the observed HUD; never emits a guessed tap.
  * The HUD is evidence for the configured hero, not a general image classifier. */
 final class DyrrothVision {
+    // Normalized luminance and red-minus-blue contrasts in a 5x5 grid
+    // inside the portrait. Omit the corner occupied by the role badge.
+    // The selected face is dimmed, so match contrast before checking brightness.
+    private static final int[] FACE_LIGHT={
+        41,-5,-1,-5,-2, 24,-20,-7,6,-10, 42,20,2,-8,-52, 23,18,9,-14,-15, -13,-13,-20,-1};
+    private static final int[] FACE_COLOR={
+        -32,-26,-26,-12,1, -23,25,-11,17,27, -25,-20,-12,12,17, -16,-14,-1,19,29, 2,9,24,35};
+    private static double contrast(double[] samples,int[] reference,double mean){
+        double dot=0,energy=0;
+        for(int i=0;i<samples.length;i++){
+            double d=samples[i]-mean;
+            dot+=d*reference[i];energy+=d*d;
+        }
+        return energy<24*36?0:dot/(100*Math.sqrt(energy));
+    }
+    private static boolean selectedRing(int[] px,int w,int h,double cx,double cy){
+        int bright=0;
+        for(int k=0;k<32;k++){
+            double angle=k*Math.PI/16,dx=Math.cos(angle)*w/1536,dy=Math.sin(angle)*h/691;
+            for(int r=43;r<=51;r+=2){
+                int p=px[(int)(cy+dy*r)*w+(int)(cx+dx*r)];
+                int red=p>>16&255,green=p>>8&255,blue=p&255;
+                if(red>170&&green>145&&blue>80&&red>blue+10&&green>blue+4){bright++;break;}
+            }
+        }
+        return bright>=18;
+    }
+    // Only called inside a verified two-column roster. Search continuously
+    // along both columns, including rows displaced by a partial scroll.
+    static Control rosterFace(int[] px,int w,int h,int sw,int sh){
+        if(w<256||h<100||px.length!=w*h||Math.abs(w/(double)h-1536.0/691)>.18)return null;
+        int cell=Math.round(w*12f/1536),side=cell*5,step=Math.max(1,Math.round(w/384f));
+        double[] light=new double[24],color=new double[24];
+        double best=.84,brightness=0,cx=0,cy=0;
+        for(int column:new int[]{1284,1403})for(int shift=-1;shift<=1;shift++){
+            int left=Math.round(column*w/1536f-side*.5f)+shift*step;
+            for(int top=Math.round(h*102f/691-side*.5f);top+side*.5<h*565f/691;top+=step){
+                double l=0,c=0;
+                for(int i=0;i<24;i++){
+                    int start=(top+i/5*cell)*w+left+i%5*cell,ls=0,cs=0;
+                    for(int y=0;y<cell;y++)for(int x=0;x<cell;x++){
+                        int p=px[start+y*w+x],red=p>>16&255,blue=p&255;
+                        ls+=red+2*(p>>8&255)+blue;cs+=red-blue;
+                    }
+                    l+=light[i]=ls/(4.0*cell*cell);
+                    c+=color[i]=cs/(double)(cell*cell);
+                }
+                l/=24;c/=24;
+                double a=contrast(light,FACE_LIGHT,l);
+                if(a<.74)continue;
+                double b=contrast(color,FACE_COLOR,c);
+                if(b<.74)continue;
+                double score=.6*a+.4*b;
+                if(score<=.84)continue;
+                double x=left+side*.5,y=top+side*.5;
+                if(cx!=0&&Math.hypot(x-cx,y-cy)>side*.6)return null;
+                if(score>best){best=score;cx=x;cy=y;brightness=l;}
+            }
+        }
+        if(cx==0)return null;
+        String state=selectedRing(px,w,h,cx,cy)?"HUD/DYRROTH_RING":
+            brightness>=94?"HUD/DYRROTH_PORTRAIT":"HUD/DYRROTH_DIM";
+        return new Control(state,(int)Math.round(cx*sw/w),(int)Math.round(cy*sh/h));
+    }
+
     private record Disc(int x,int y,int r,int brightness,int signature,double score){}
     private static int lum(int p){return (3*(p>>16&255)+6*(p>>8&255)+(p&255))/10;}
     private static boolean purple(int p){int r=p>>16&255,g=p>>8&255,b=p&255;return b>g+10&&r>g+5&&b>30;}

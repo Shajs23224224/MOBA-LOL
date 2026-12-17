@@ -39,6 +39,10 @@ final class TouchGeometry {
         if(move.name().equals("Buscar partida"))return startZone(c.x(),c.y(),w,h);
         if(move.name().equals("Aceptar partida"))return c.x()>=w*.30&&c.x()<=w*.70&&c.y()>=h*.20&&c.y()<=h*.915;
         if(verifiedRoom&&!move.name().equals("Cerrar aviso")&&!move.name().equals("Aceptar partida"))return false;
+        if(label.equals("HUD/DYRROTH_PORTRAIT"))return move.name().equals("Seleccionar Dyrroth")
+            &&c.x()>=w*.73&&c.x()<=w*.98&&c.y()>=h*.05&&c.y()<=h*.83;
+        if(label.equals("HUD/PROFILE_LOCK"))return move.name().equals("Confirmar Dyrroth")
+            &&c.x()>=w*.80&&c.x()<=w*.95&&c.y()>=h*.88&&c.y()<=h*.99;
         return true;
     }
 }
