@@ -38,7 +38,7 @@ final class LobbyPolicy {
     private static final String[] LOCK={"FIJAR CAMPEON","CONFIRMAR CAMPEON","LOCK IN","CONFIRM HERO","CONFIRMAR HEROE","FIJAR HEROE","BLOQUEAR HEROE","CONFIRMAR SELECCION","FIJAR"};
     private static final String[] DRAFT={"SELECCIONA HEROE","SELECCIONAR HEROE","SELECCION DE HEROE","SELECCION DE HEROES","SELECT HERO","CHOOSE HERO","HERO SELECTION","PICK HERO","ELIGE TU HEROE","ELIGE HEROE","ELIGE UN HEROE","TU TURNO DE ELEGIR","YOUR TURN TO PICK","PICK PHASE","FASE DE SELECCION"};
     private static final String[] BAN={"FASE DE VETO","BAN PHASE","TU TURNO DE BANEAR","PROHIBE UN HEROE","BAN A HERO","YOUR TURN TO BAN","PROHIBIR HEROE","BAN HERO"};
-    private static final String[] QUEUE={"BUSCANDO PARTIDA","BUSCANDO JUGADORES","MATCHMAKING","MATCHING","SEARCHING FOR MATCH","SEARCHING FOR PLAYERS","EMPAREJANDO","EN COLA","QUEUE"};
+    private static final String[] QUEUE={"HUD/QUEUE_SCREEN","VOLVER A SALA","VOLVER A LA SALA","RETURN TO ROOM","BUSCANDO PARTIDA","BUSCANDO JUGADORES","MATCHMAKING","MATCHING","SEARCHING FOR MATCH","SEARCHING FOR PLAYERS","EMPAREJANDO","EN COLA","QUEUE"};
     private static final String[] END={"VICTORIA","VICTORY","DERROTA","DEFEAT","RESULTADO DE PARTIDA","MATCH RESULT"};
     private static final String[] EXIT={"VOLVER AL LOBBY","RETURN TO LOBBY","REGRESAR AL LOBBY","BACK TO LOBBY","VOLVER AL MENU","REGRESAR AL MENU","RETURN TO MAIN MENU","CONTINUAR","CONTINUE"};
     private static final String[] REPLAY={"VOLVER A JUGAR","JUGAR DE NUEVO","PLAY AGAIN"};
@@ -60,6 +60,7 @@ final class LobbyPolicy {
         return false;
     }
     private static boolean home(List<Control> c){
+        if(has(c,"HUD/HOME_SCREEN"))return true;
         int count=0;for(String[] group:new String[][]{{"TIENDA","SHOP"},{"PREPARACI","PREPARATION"},{"HEROES"},{"INVENTARIO","INVENTORY"}})
             if(words(c,group))count++;
         return count>=2;
@@ -88,12 +89,12 @@ final class LobbyPolicy {
             "CERRAR POPUP","CLOSE AD","CLOSE ANNOUNCEMENT","CLOSE POPUP","DISMISS MESSAGE");
         if(explicit!=null)return explicit;
         boolean notice=controls.stream().anyMatch(c->noticeTitle(c.label())&&c.y()>0&&c.y()<height*.72);
-        boolean protectedScreen=has(controls,"HUD/ROOM_SCREEN")||liveHud(controls)||draft(controls)||acceptance(controls)||result(controls)
+        boolean protectedScreen=has(controls,"HUD/ROOM_SCREEN","HUD/HOME_SCREEN")||liveHud(controls)||draft(controls)||acceptance(controls)||result(controls)
             ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
         Control confirmed=unique(controls,width,height,"HUD/MODAL_CLOSE_X");
         // Two scale-independent observations of a cross AND rectangular panel
         // can override spurious gameplay detections, never genuine flow dialogs.
-        boolean essential=has(controls,"HUD/ROOM_SCREEN")||draft(controls)||acceptance(controls)||result(controls)
+        boolean essential=has(controls,"HUD/ROOM_SCREEN","HUD/HOME_SCREEN")||draft(controls)||acceptance(controls)||result(controls)
             ||loading(controls)||selector(controls)||has(controls,BAN)||has(controls,QUEUE);
         if(confirmed!=null&&(!essential||notice))return confirmed;
         Control panel=unique(controls,width,height,"HUD/PANEL_CLOSE_X");
@@ -355,13 +356,23 @@ final class LobbyPolicy {
             mode==Mode.CLASSIC?unique(c,w,h,"HUD/PROFILE_CLASSIC"):null;
     }
     boolean fixedModeReady(List<Control> c,int w,int h){return fixedModeCard(c,w,h)!=null;}
+    static String visiblePhase(List<Control> c){
+        if(has(c,"HUD/ENTRY_SCREEN"))return has(c,"HUD/PROFILE_ENTRY")?"ENTRAR":"ESPERANDO";
+        if(has(c,"HUD/QUEUE_SCREEN"))return "EN COLA";
+        if(has(c,"HUD/ROOM_SCREEN"))return "SALA";
+        if(has(c,"HUD/HOME_SCREEN"))return "INICIO";
+        return "";
+    }
+    boolean needsHomeLabel(List<Control> c){
+        return mode!=Mode.MANUAL&&has(c,"HUD/HOME_GOLD")&&!has(c,"HUD/HOME_RANKED")&&!queueVisible(c);
+    }
     boolean priorityMenu(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL||draft(c)||loading(c)||result(c)||has(c,BAN)||dismissControl(c,w,h)!=null)return false;
-        return has(c,"HUD/ENTRY_SCREEN")||fixedModeReady(c,w,h)||entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
+        return has(c,"HUD/ENTRY_SCREEN","HUD/HOME_SCREEN","HUD/QUEUE_SCREEN")||fixedModeReady(c,w,h)||entryControl(c,now,w,h)!=null||retryStart(c,now,w,h)
             ||phase!=Phase.QUEUE&&roomStart(c,w,h)!=null;
     }
     boolean refineEntry(List<Control> c,long now,int w,int h){
-        return !has(c,"HUD/ROOM_SCREEN")&&awaitingEntry(now)&&!retryStart(c,now,w,h)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
+        return visiblePhase(c).isEmpty()&&awaitingEntry(now)&&!retryStart(c,now,w,h)&&!draft(c)&&!loading(c)&&!result(c)&&!has(c,BAN)
             &&dismissControl(c,w,h)==null&&entryControl(c,now,w,h)==null
             &&unique(c,w,h,ACCEPT_MATCH)==null;
     }
@@ -401,6 +412,31 @@ final class LobbyPolicy {
             if(last.equals("Aceptar partida / Aceptar partida")&&now-lastAt<900)return waitFor("Verificando entrada");
             note="Entrar · confirmación visual";
             return new Move("Aceptar partida",enter,0,0,90);
+        }
+        // A blue Volver a Sala is a queue indicator, never a play button.
+        // This also handles attaching mid-search without a prior start gesture.
+        if(has(c,"HUD/QUEUE_SCREEN")||queueVisible(c)&&home(c)&&!acceptance(c)&&!draft(c)&&!result(c)){
+            if(phase!=Phase.QUEUE){phase=Phase.QUEUE;queuedAt=now;}
+            return waitFor("En cola · esperando Entrar");
+        }
+        if(has(c,"HUD/HOME_SCREEN")){
+            if(dismissControl(c,w,h)!=null||acceptance(c)||draft(c)||loading(c)||result(c)
+                ||has(c,BAN)||has(c,"HUD/ROOM_SCREEN","HUD/MODE_SELECTOR","HUD/FIXED_PROFILE"))
+                return waitFor("Verificando cambio de pantalla");
+            if((finished||played)&&!repeat)return waitFor("Partida terminada · repetición desactivada");
+            // A brief gold flash on the way out of the room is not a cancellation.
+            if(phase==Phase.QUEUE&&now-queuedAt<5000)return waitFor("Comprobando búsqueda");
+            phase=Phase.HOME;queuedAt=-100000;played=finished=false;
+            Control tile=region(c,w,h,.81,.97,.86,.98,"HUD/HOME_GOLD");
+            boolean ranked=has(c,"HUD/HOME_RANKED"),selected=mode==Mode.RANKED&&ranked;
+            boolean conflict=ranked&&mode!=Mode.RANKED;
+            for(Mode m:Mode.values())if(region(c,w,h,.81,.97,.86,.98,m.labels)!=null){
+                if(m!=mode)conflict=true;
+                else selected=true;
+            }
+            if(selected&&!conflict&&tile!=null)
+                return propose("Abrir "+mode.title,tile,now,w);
+            return propose("Abrir modos de juego",region(c,w,h,.68,.75,.84,.99,"HUD/PROFILE_MODE"),now,w);
         }
         // The verified current room is an exclusive state: no generic OCR
         // actions, no social buttons, and no fallback to stale queue text.

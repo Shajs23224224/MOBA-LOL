@@ -63,9 +63,14 @@ final class LobbyVision {
     }
     private static boolean entryEdge(int[] px,int w,int y,int cx,boolean right){
         int reach=Math.max(3,Math.round(w*.012f));
+        int dark=-1,cyan=-1;
         for(int x=Math.max(0,cx-reach);x<=Math.min(w-1,cx+reach);x++){
             int p=px[y*w+x],r=p>>16&255,g=p>>8&255,b=p&255;
-            if(r<90&&g<(right?155:115)&&b<200&&b>g+18)return true;
+            // A dark-blue room also covers all ten sample points. Require
+            // the bright inner rim immediately beside each outside border.
+            if(r<90&&g<115&&b<200&&b>g+18)dark=x;
+            if(g>=135&&b>=175&&g-r>=45&&b-r>=65)cyan=x;
+            if(dark>=0&&cyan>=0&&(right?dark>cyan:cyan>dark)&&Math.abs(cyan-dark)<=reach)return true;
         }
         return false;
     }
@@ -93,6 +98,54 @@ final class LobbyVision {
     }
     private static int light(int color) {
         return ((color >> 16 & 255) + 2 * (color >> 8 & 255) + (color & 255)) / 4;
+    }
+
+    // Sample in 1536 x 691 reference space, with the same rounding on both
+    // sides of each strip. No OCR, avatar, user name or lobby artwork needed.
+    private static double fraction(int[] px,int w,int h,int l,int t,int r,int b,
+                                   java.util.function.IntPredicate match){
+        int x0=Math.round(w*l/1536f),x1=Math.round(w*r/1536f);
+        int y0=Math.round(h*t/691f),y1=Math.round(h*b/691f),hits=0;
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++)if(match.test(px[y*w+x]))hits++;
+        return hits/(double)Math.max(1,(x1-x0)*(y1-y0));
+    }
+    private static boolean rankedTile(int[] px,int w,int h){
+        // Shield above the blue rank pedestal, stars, then a single long
+        // dark line spanning the gold tile. A short Clásica label fails.
+        if(fraction(px,w,h,1174,645,1229,671,LobbyVision::blue)<.60
+            ||fraction(px,w,h,1174,590,1229,625,p->light(p)<135)<.40
+            ||fraction(px,w,h,1308,596,1428,618,p->light(p)<164)<.07
+            ||fraction(px,w,h,1265,651,1465,669,LobbyVision::gold)<.82)return false;
+        for(int x=1265;x<1465;x+=40){
+            double ink=fraction(px,w,h,x,629,x+40,648,p->light(p)<140);
+            if(ink<.10||ink>.78)return false;
+        }
+        return true;
+    }
+    static List<Control> fixedHomeControls(int[] px,int w,int h,int sw,int sh){
+        if(w<200||h<90||px.length!=w*h)return List.of();
+        // The separate blue Modo tile has a bright stacked-card icon.
+        if(fraction(px,w,h,1080,605,1121,645,p->light(p)>150)<.22
+            ||fraction(px,w,h,1076,604,1132,676,LobbyVision::blue)<.27
+            ||fraction(px,w,h,265,619,1024,680,p->light(p)<95)<.68)return List.of();
+        int icons=0;
+        for(int x:new int[]{275,502,690,893})
+            if(fraction(px,w,h,x,632,x+30,665,p->light(p)>120)>.08)icons++;
+        if(icons<3)return List.of();
+        // Volver a Sala replaces the gold button. The timer can be partly
+        // covered by the stop badge, so either queue cue inhibits all taps.
+        boolean back=fraction(px,w,h,1265,598,1468,671,LobbyVision::blue)>.60;
+        boolean timer=fraction(px,w,h,724,40,811,64,p->light(p)>205)>.10
+            &&fraction(px,w,h,658,40,880,66,p->blue(p)&&(p>>16&255)<95)>.47;
+        if(back||timer)return List.of(new Control("HUD/QUEUE_SCREEN",sw/2,sh/12));
+        if(fraction(px,w,h,1265,598,1468,671,LobbyVision::gold)<.68)return List.of();
+        var home=new ArrayList<Control>();
+        home.add(new Control("HUD/HOME_SCREEN",sw/2,sh/2));
+        home.add(new Control("HUD/PROFILE_MODE",Math.round(sw*1106f/1536),Math.round(sh*637f/691)));
+        home.add(new Control("HUD/HOME_GOLD",Math.round(sw*1364f/1536),Math.round(sh*638f/691),Math.round(sw*250f/1536)));
+        if(rankedTile(px,w,h))
+            home.add(new Control("HUD/HOME_RANKED",Math.round(sw*1364f/1536),Math.round(sh*638f/691)));
+        return home;
     }
 
     private record Cross(int x,int y,int radius,int score,boolean panel){}
@@ -269,15 +322,32 @@ final class LobbyVision {
             double shoulder=palette(px,w,h,cx-.041,cx-.028,.17,.34,false);
             if(body>.80&&shoulder>.75)panels++;
         }
-        return panels>=4&&palette(px,w,h,.70,.99,.17,.67,false)>.84
-            &&palette(px,w,h,.14,.63,.12,.16,false)>.85;
+        if(panels<4||palette(px,w,h,.70,.99,.17,.67,false)<.84)return false;
+        // Look for the repeated gutters as well. A solid blue backdrop
+        // with an unrelated gold button is not a room.
+        int edges=0;
+        for(int i=0;i<4;i++){
+            int cx=411+167*i;
+            int contrast=0;
+            for(int y=135;y<=315;y+=30){
+                int row=Math.round(h*y/691f)*w;
+                int seat=px[row+Math.round(w*(cx-51)/1536f)];
+                int gap=px[row+Math.round(w*(cx-84)/1536f)];
+                if((seat&255)>(seat>>8&255)+24&&light(seat)>=light(gap)+7)contrast++;
+            }
+            if(contrast>=5)edges++;
+        }
+        return edges>=3;
     }
     // Current five-player room, independent of OCR. A visible gold
     // button must occupy the exact lower-left-centre slot, never Facebook.
     static List<Control> fixedRoomControls(int[] px,int w,int h,int sw,int sh){
         if(w<200||h<90||px.length!=w*h)return List.of();
-        if(!(roomCards(px,w,h)||roomColumns(px,w,h))||palette(px,w,h,.82,.94,.29,.58,false)<.80
-            ||palette(px,w,h,.12,.62,.03,.13,false)<.72)return List.of();
+        if(palette(px,w,h,.82,.94,.29,.58,false)<.80)return List.of();
+        // The navy variant has a nearly black title bar and dimmer seats.
+        if(palette(px,w,h,.12,.62,.03,.13,false)<.72
+            &&fraction(px,w,h,180,58,973,100,p->light(p)<55&&(p&255)>(p>>16&255)+25)<.88)return List.of();
+        if(!roomCards(px,w,h)&&!roomColumns(px,w,h))return List.of();
         List<Control> out=new ArrayList<>();
         out.add(new Control("HUD/ROOM_SCREEN",sw*2/5,sh/3));
         out.add(new Control("HUD/ROOM_CARDS",sw*2/5,sh/3));
@@ -316,16 +386,24 @@ final class LobbyVision {
         return List.of(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2),
             new Control("HUD/PROFILE_LOCK",Math.round(sw*1340f/1536),Math.round(sh*656f/691),100));
     }
-    static List<Control> scan(int[] px,int w,int h,int sw,int sh){
-        var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
+    static List<Control> fixedControls(int[] px,int w,int h,int sw,int sh){
         List<Control> entry=fixedEntryControls(px,w,h,sw,sh);
         if(!entry.isEmpty())return entry;
+        List<Control> home=fixedHomeControls(px,w,h,sw,sh);
+        if(!home.isEmpty())return home;
         List<Control> fixed=fixedModeCards(px,w,h,sw,sh);
         if(!fixed.isEmpty())return fixed;
         List<Control> room=fixedRoomControls(px,w,h,sw,sh);
         if(!room.isEmpty())return room;
-        List<Control> draft=fixedDraftControls(px,w,h,sw,sh);
-        if(!draft.isEmpty())return draft;
+        return fixedDraftControls(px,w,h,sw,sh);
+    }
+    static List<Control> scan(int[] px,int w,int h,int sw,int sh){
+        List<Control> fixed=fixedControls(px,w,h,sw,sh);
+        if(!fixed.isEmpty())return fixed;
+        return scanGeneric(px,w,h,sw,sh);
+    }
+    static List<Control> scanGeneric(int[] px,int w,int h,int sw,int sh){
+        var out=new ArrayList<Control>();if(w<200||h<90||px.length!=w*h)return out;
         Control close=closeIcon(px,w,h,sw,sh);
         if(close!=null)out.add(close);
         if(modeSelector(px,w,h))out.add(new Control("HUD/MODE_SELECTOR",sw*2/3,sh/2));

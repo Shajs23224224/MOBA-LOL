@@ -247,7 +247,14 @@ public class AgentService extends AccessibilityService {
         if(learner!=null){message+=" · Ajustes "+learner.updates+" (total "+lifetime+") · "+learner.brain.learning.status()+" · roles "+learner.brain.council.activeRoles()+"/"+RoleCouncil.ROLES+" · "+learner.brain.world.status();
             if(SystemClock.uptimeMillis()-lastAssessment>=1000){performanceStatus=assessment();lastAssessment=SystemClock.uptimeMillis();}}
         status=message+" · "+motionTrace.summary()+" · "+motorReason;lastObservation=status;
-        if(badge!=null){String detail=motorReason.startsWith("Android aceptó")?"GESTO":motorReason.startsWith("Menú:")?"MENÚ":motorReason.startsWith("Bloqueado")?"BLOQUEADO":motorReason.startsWith("Error")?"ERROR":"VISIÓN";badge.setText("Detener AION · "+detail);}
+        if(badge!=null){
+            String detail=motorReason.startsWith("Fase ")?motorReason.substring(5):
+                motorReason.startsWith("Menú: Aceptar partida")?"ENTRAR":
+                motorReason.startsWith("Menú: Buscar partida")?"COMENZAR":
+                motorReason.startsWith("Android aceptó")?"GESTO":motorReason.startsWith("Menú:")?"MENÚ":
+                motorReason.startsWith("Bloqueado")?"BLOQUEADO":motorReason.startsWith("Error")?"ERROR":"VISIÓN";
+            badge.setText("Detener AION · "+detail);
+        }
     }
     private String assessment(){return learner.brain.learning.detail()+"\n"+learner.brain.performance.detail()+"\n"+learner.brain.performance.combatDetail()+"\n"+learner.brain.performance.categoryDetail();}
     private void showBadge(){
@@ -485,12 +492,15 @@ public class AgentService extends AccessibilityService {
         if(now-lastCapture>2000||now<lastCapture){
             lobby.discardCandidate();requestFreshFrame(now);return;
         }
-        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN")!=null||LobbyPolicy.fixedDraftName(controls,width,displayHeight)){
+        String menuPhase=LobbyPolicy.visiblePhase(controls);
+        if(!menuPhase.isEmpty()||LobbyPolicy.fixedDraftName(controls,width,displayHeight)){
             releaseStick();clearPrefetch();
+            motorReason="Fase "+(menuPhase.isEmpty()?"HÉROE":menuPhase);
             MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
             if(entry!=null){actLobby(entry);return;}
             report(lobby.status());later(120);return;
         }
+        if(motorReason.startsWith("Fase "))motorReason="Esperando HUD";
         boolean priorityMenu=lobby.priorityMenu(controls,now,width,displayHeight);
         boolean gameplay=!priorityMenu&&lobby.gameplay(controls);
         if(gameplay&&Build.VERSION.SDK_INT>=30&&!MotorIntent.freshForMovement(now-lastCapture)){
@@ -886,9 +896,7 @@ public class AgentService extends AccessibilityService {
                 }
             }
         }
-        // Always OCR the lobby, even when accessibility has a partial button label.
-        // HUD false positives on hero portraits must not skip menu OCR.
-        // Verified visual panel or accessible Close must not wait for whole-screen OCR.
+        // Resolve verified panels and calibrated menu phases before generic OCR.
         if(LobbyPolicy.dismissControl(controls,frameWidth,frameHeight)!=null){
             copy.recycle();decide(controls);return;
         }
@@ -903,8 +911,11 @@ public class AgentService extends AccessibilityService {
             }
             copy.recycle();decide(controls);return;
         }
-        // The complete calibrated selector is independent of missing OCR text.
-        if(MatchPolicy.get(controls,"HUD/ENTRY_SCREEN")!=null||lobby.fixedModeReady(controls,frameWidth,frameHeight)){
+        if(lobby.needsHomeLabel(controls)){
+            if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+            readButton(copy,controls,session,MatchPolicy.get(controls,"HUD/HOME_GOLD"));return;
+        }
+        if(!LobbyPolicy.visiblePhase(controls).isEmpty()||lobby.fixedModeReady(controls,frameWidth,frameHeight)){
             copy.recycle();decide(controls);return;
         }
         boolean cachedNotice=SystemClock.uptimeMillis()-textAt<1500 && textLines.stream().anyMatch(line->
@@ -963,8 +974,12 @@ public class AgentService extends AccessibilityService {
             }
             if(gold==null&&blue!=null)gold=blue;
             if(gold==null){copy.recycle();decide(controls);return;}
-            // OCR the actual detected button in high contrast, cropping away the surrounding art.
-            final MatchPolicy.Control button=gold;
+            readButton(copy,controls,session,gold);
+        });
+    }
+    // A known home layout with an unfamiliar title only needs this small crop.
+    private void readButton(Bitmap copy,List<MatchPolicy.Control> controls,int session,MatchPolicy.Control button){
+            int w=copy.getWidth(),h=copy.getHeight();
             int radius=Math.max(12,(int)(button.barWidth()*.44)),halfH=Math.max(9,Math.round(h*.034f));
             int left=Math.max(0,button.x()-radius),right=Math.min(w,button.x()+radius);
             int top=Math.max(0,button.y()-halfH),bottom=Math.min(h,button.y()+halfH);
@@ -990,7 +1005,7 @@ public class AgentService extends AccessibilityService {
                 }
                 // The adjacent Mode tile has small white text; read separately when visible at the home screen.
                 boolean home=controls.stream().anyMatch(c->c.label().contains("INVENTARIO")||c.label().equals("TIENDA"));
-                if(home&&button.x()>w*.78&&button.y()>h*.80){
+                if(home&&MatchPolicy.get(controls,"HUD/PROFILE_MODE")==null&&button.x()>w*.78&&button.y()>h*.80){
                     int cx=button.x()-button.barWidth(),cy=button.y()+Math.round(h*.035f);
                     int l=Math.max(0,cx-(int)(h*.09)),r=Math.min(w,cx+(int)(h*.09)),t=Math.max(0,cy-(int)(h*.055)),b=Math.min(h,cy+(int)(h*.055));
                     if(r>l&&b>t){
@@ -1011,7 +1026,6 @@ public class AgentService extends AccessibilityService {
                 }
                 copy.recycle();decide(controls);
             });
-        });
     }
     private void readDraftHeader(Bitmap copy,List<MatchPolicy.Control> controls,int session){
         if(ocr==null)ocr=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);

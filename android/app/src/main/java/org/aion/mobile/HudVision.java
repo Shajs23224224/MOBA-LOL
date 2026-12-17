@@ -175,10 +175,7 @@ final class HudVision {
             MatchPolicy.Control popup=LobbyVision.fixedPopup(v.rgb,v.w,v.h,source.getWidth(),source.getHeight());
             if(popup!=null){out.add(popup);return null;}
             int sw=source.getWidth(),sh=source.getHeight();
-            List<MatchPolicy.Control> early=LobbyVision.fixedEntryControls(v.rgb,v.w,v.h,sw,sh);
-            if(early.isEmpty())early=LobbyVision.fixedModeCards(v.rgb,v.w,v.h,sw,sh);
-            if(early.isEmpty())early=LobbyVision.fixedRoomControls(v.rgb,v.w,v.h,sw,sh);
-            if(early.isEmpty())early=LobbyVision.fixedDraftControls(v.rgb,v.w,v.h,sw,sh);
+            List<MatchPolicy.Control> early=LobbyVision.fixedControls(v.rgb,v.w,v.h,sw,sh);
             // Keep current accessibility evidence (queue, account links, mode)
             // when the low-resolution menu recognizer succeeds.
             if(!early.isEmpty()){out.addAll(early);return null;}
@@ -203,8 +200,7 @@ final class HudVision {
                     }
                 }
             }
-            out.addAll(LobbyVision.scan(v.rgb,v.w,v.h,sw,sh));
-            if(MatchPolicy.get(out,"HUD/PROFILE_RANKED","HUD/ENTRY_SCREEN","HUD/ROOM_SCREEN","HUD/DRAFT_SCREEN")!=null)return null;
+            out.addAll(LobbyVision.scanGeneric(v.rgb,v.w,v.h,sw,sh));
             // Verified room geometry is enough to route this frame to menu OCR.
             // Do not run enemy, minimap or combat-ring scans on a room screen.
             if(MatchPolicy.get(out,"HUD/ROOM_CARDS")!=null&&out.stream().anyMatch(c->c.label().equals("HUD/LOBBY_GOLD")
@@ -216,14 +212,12 @@ final class HudVision {
             int[] battlePixels=new int[bw*bh];battle.getPixels(battlePixels,0,bw,0,0,bw,bh);
             popup=LobbyVision.fixedPopup(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             if(popup!=null){out.add(popup);if(battle!=source)battle.recycle();return null;}
-            List<MatchPolicy.Control> entryCards=LobbyVision.fixedEntryControls(battlePixels,bw,bh,source.getWidth(),source.getHeight());
-            if(!entryCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(entryCards);if(battle!=source)battle.recycle();return null;}
-            List<MatchPolicy.Control> modeCards=LobbyVision.fixedModeCards(battlePixels,bw,bh,source.getWidth(),source.getHeight());
-            if(!modeCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(modeCards);if(battle!=source)battle.recycle();return null;}
-            List<MatchPolicy.Control> roomCards=LobbyVision.fixedRoomControls(battlePixels,bw,bh,source.getWidth(),source.getHeight());
-            if(!roomCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(roomCards);if(battle!=source)battle.recycle();return null;}
-            List<MatchPolicy.Control> draftCards=LobbyVision.fixedDraftControls(battlePixels,bw,bh,source.getWidth(),source.getHeight());
-            if(!draftCards.isEmpty()){out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(draftCards);if(battle!=source)battle.recycle();return null;}
+            List<MatchPolicy.Control> menu=LobbyVision.fixedControls(battlePixels,bw,bh,sw,sh);
+            if(!menu.isEmpty()){
+                out.removeIf(c->c.label().startsWith("HUD/"));out.addAll(menu);
+                if(battle!=source)battle.recycle();
+                return null;
+            }
             List<MatchPolicy.Control> entities=BattleVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight());
             MatchPolicy.Control hero=MatchPolicy.get(entities,"PLAYER");
             List<MatchPolicy.Control> hazards=ThreatVision.scan(battlePixels,bw,bh,source.getWidth(),source.getHeight(),hero,entities);

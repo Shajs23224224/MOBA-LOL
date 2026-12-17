@@ -25,6 +25,63 @@ final class LobbySequenceProbe {
         policy.completed(move,now+500);
         check(policy.dismiss(control,now+600,W)==null,"no immediate double tap");
     }
+    // Abstract shapes only. Recreate the two blue screens previously
+    // confused with Entrar without storing any personal screenshots.
+    private static void paint(int[] pixels,int x,int y,int w,int h,int color){
+        for(int j=y;j<y+h;j++)Arrays.fill(pixels,j*W+x,j*W+x+w,color);
+    }
+    private static void rankedSequence(List<Control> entry){
+        int[] px=new int[W*H];Arrays.fill(px,0xff172747);
+        int gold=0xffefca65,blue=0xff46a3df,ink=0xff352717;
+        paint(px,1262,594,206,80,gold);
+        check(LobbyVision.fixedHomeControls(px,W,H,W,H).isEmpty(),"gold alone never identifies a mode");
+        for(int x:new int[]{275,502,690,893})paint(px,x,632,12,28,0xffc9ddee);
+        paint(px,1076,604,58,75,blue);paint(px,1080,605,30,36,0xffeefaff);
+        paint(px,1174,645,54,28,blue);
+        for(int x=1312;x<1420;x+=30)paint(px,x,600,12,12,ink);
+        for(int x=1320;x<1420;x+=10)paint(px,x,631,4,15,ink);
+        var shortName=LobbyVision.scan(px,W,H,W,H);
+        var ranked=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        check(ranked.needsHomeLabel(shortName)&&get(shortName,"HUD/HOME_RANKED")==null,"short title needs crop");
+        var classic=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
+        shortName.add(c("Clásica",1364,637));
+        step(classic,shortName,1000,"Abrir Clásico");
+        for(int x=1266;x<1465;x+=10)paint(px,x,631,4,15,ink);
+        var home=LobbyVision.scan(px,W,H,W,H);
+        check(!ranked.needsHomeLabel(home)&&get(home,"HUD/HOME_RANKED")!=null,"ranked badge and title");
+        check(step(classic,home,3600,"Abrir modos de juego").control().x()==1106,"switch mode instead of playing ranked");
+        wait(new LobbyPolicy(LobbyPolicy.Mode.MANUAL,true),home,1000,"manual home");
+        var single=new LobbyPolicy(LobbyPolicy.Mode.RANKED,false);single.observeMatch();
+        wait(single,home,1100,"no unrequested repeat");
+        var notice=new ArrayList<>(home);notice.add(c("Cerrar anuncio",1299,84));
+        wait(ranked,notice,1200,"popup before home");
+        var open=step(ranked,home,2000,"Abrir Clasificatoria");
+        check(open.control().x()==1364&&open.control().y()==639,"direct ranked tile");
+        int[] seats=new int[W*H];Arrays.fill(seats,0xff151b47);
+        paint(seats,0,0,W,100,0xff10163a);paint(seats,421,545,309,60,gold);
+        check(LobbyVision.fixedControls(seats,W,H,W,H).isEmpty(),"plain navy is neither Entrar nor a room");
+        for(int i=0;i<5;i++)paint(seats,175+i*167,110,138,345,0xff20305f);
+        var room=LobbyVision.scan(seats,W,H,W,H);
+        check(get(room,"HUD/ROOM_SCREEN")!=null&&get(room,"HUD/ENTRY_SCREEN")==null,"dim room without V");
+        check(!ranked.needsRoomHeader(room,W,H),"recognized mode persists into the room");
+        room.add(c("Vincular Facebook",1396,570));
+        check(step(ranked,room,3100,"Buscar partida").control().x()==578,"start on gold only");
+        paint(px,658,40,222,26,blue);paint(px,730,43,70,15,0xffffffff);
+        var timer=LobbyVision.scan(px,W,H,W,H);
+        check(get(timer,"HUD/QUEUE_SCREEN")!=null,"timer inhibits stale gold button");
+        paint(px,658,40,222,26,0xff101929);paint(px,1262,594,206,80,blue);
+        var queue=LobbyVision.scan(px,W,H,W,H);
+        check(get(queue,"HUD/QUEUE_SCREEN")!=null,"queue when badge covers timer");
+        wait(ranked,queue,13000,"no return to room");
+        var cold=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        wait(cold,queue,16000,"started in queue");
+        check(cold.awaitingEntry(17500),"remember observed queue");
+        wait(cold,home,18000,"brief flash of home");
+        step(cold,home,23000,"Abrir Clasificatoria");
+        var accept=ranked.plan(entry,24000,W,H);
+        check(accept!=null&&accept.name().equals("Aceptar partida"),"Enter supersedes queue");
+        System.out.println("Ranked visual sequence, mode mismatch, dim room, queue, cancellation and immediate Entrar OK");
+    }
     public static void main(String[] args)throws Exception{
         int pw=768,ph=346;int[] promo=new int[pw*ph];Arrays.fill(promo,0xff10151d);
         for(int y=53;y<280;y++)for(int x=180;x<588;x++)promo[y*pw+x]=0xffc49a42;
@@ -47,6 +104,7 @@ final class LobbySequenceProbe {
         }
         for(int y=(int)(eh*.85);y<eh*.90;y++)for(int x=(int)(ew*.43);x<ew*.57;x++)entryPixels[y*ew+x]=0xffffda35;
         var profileEntry=LobbyVision.fixedEntryControls(entryPixels,ew,eh,1536,691);
+        rankedSequence(profileEntry);
         check(profileEntry.size()==2,"recognize V + enabled gold button");
         var ep=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
         check(ep.priorityMenu(profileEntry,1000,1536,691),"entry visual bypasses OCR");

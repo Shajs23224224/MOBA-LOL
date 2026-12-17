@@ -1,4 +1,4 @@
-# AION — perfil del Galaxy A21s (0.49.1)
+# AION — perfil del Galaxy A21s (0.49.2)
 
 ## Activar una sesión
 
@@ -8,6 +8,17 @@
 4. Cuando aparezca **Confirmar sesión**, revisa el cliente y el modo. Confirma únicamente si tienes autorización. También puedes cancelar y usar **Prueba real de gestos** para comprobar el servicio dentro de AION.
 
 La versión de prueba usa el nombre **AION TEST · Control del cliente** y tiene un interruptor independiente.
+
+## De inicio a partida
+
+La etiqueta de **Detener AION** muestra la fase que reconoce en pantalla.
+
+| Fase | Qué comprueba AION | Qué hace |
+|---|---|---|
+| INICIO | Barra inferior, icono de Modo, insignia de rango, estrellas y texto del botón dorado | Si coincide con Clasificatoria, pulsa el botón en (1364, 638). Si necesitas otro modo, abre Modo en (1106, 637). Ante una etiqueta desconocida, lee el texto del botón antes de decidir. |
+| SALA | Tarjetas de jugadores, modo elegido y botón dorado activo | Confirma en dos capturas y pulsa Comenzar Juego. Si se inició en la sala, lee el título. |
+| EN COLA | Botón azul Volver a Sala o contador superior sobre el inicio | Espera sin tocar. Al reaparecer el inicio dorado estable puede volver a intentarlo. |
+| ENTRAR | Dos bordes de la V iluminados y botón dorado activo | Pulsa Entrar y espera a los demás cuando el botón se desactiva. |
 
 ## Controles
 

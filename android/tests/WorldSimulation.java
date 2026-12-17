@@ -174,7 +174,37 @@ final class WorldSimulation {
             throw new AssertionError("real capture did not produce sustained joystick: "+action);
         System.out.println("Real screenshot: "+action.move());
     }
+    // Optional private input in order: home, room, queue, found. Exercise
+    // the same pixel profiles and service decision loop without injecting OCR.
+    static void lobbyCaptures(String[] args)throws Exception{
+        check(args.length==5,"--lobby requires four capture paths");
+        String[] expected={"Abrir Clasificatoria","Buscar partida",null,"Aceptar partida"};
+        for(int w:new int[]{384,768}){
+            var a=new SimulatedAgent();
+            for(int i=0;i<expected.length;i++){
+                var img=javax.imageio.ImageIO.read(new java.io.File(args[i+1]));
+                int sw=img.getWidth(),sh=img.getHeight(),h=Math.round(w*sh/(float)sw);
+                a.frameWidth=sw;a.frameHeight=sh;
+                var small=new java.awt.image.BufferedImage(w,h,java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var g=small.createGraphics();
+                g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.drawImage(img,0,0,w,h,null);g.dispose();
+                var px=small.getRGB(0,0,w,h,null,0,w);
+                check(LobbyVision.fixedPopup(px,w,h,sw,sh)==null,"false popup");
+                var controls=LobbyVision.fixedControls(px,w,h,sw,sh);
+                check(!LobbyPolicy.visiblePhase(controls).isEmpty(),"unrecognized frame "+i);
+                check(!a.lobby.needsHomeLabel(controls)&&!a.lobby.needsRoomHeader(controls,sw,sh),"unnecessary OCR");
+                for(int n=0;n<(i==2?8:2);n++){
+                    check(a.frame(controls,2000+5000*i+n*550,25)==null,"unexpected combat");
+                    String actual=a.menu==null?null:a.menu.name();
+                    check(Objects.equals(actual,n==(i==3?0:1)?expected[i]:null),"frame "+i+" "+actual+" "+a.message);
+                }
+                System.out.println(w+" "+LobbyPolicy.visiblePhase(controls)+" "+expected[i]);
+            }
+        }
+    }
     public static void main(String[] args)throws Exception{
+        if(args.length>0&&args[0].equals("--lobby")){lobbyCaptures(args);return;}
         if(args.length>0)realCapture(args[0]);
         overlayRecovery();
         defensiveDecisions();
