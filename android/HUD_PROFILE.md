@@ -1,4 +1,4 @@
-# AION — perfil del Galaxy A21s (0.49.3)
+# AION — perfil del Galaxy A21s (0.49.4)
 
 ## Activar una sesión
 
@@ -20,12 +20,14 @@ La etiqueta de **Detener AION** muestra la fase que reconoce en pantalla.
 | EN COLA | Botón azul Volver a Sala o contador superior sobre el inicio | Espera sin tocar. Al reaparecer el inicio dorado estable puede volver a intentarlo. |
 | ENTRAR | Dos bordes de la V iluminados y botón dorado activo | Pulsa Entrar y espera a los demás cuando el botón se desactiva. |
 | DYRROTH | Pestaña Héroes, panel lateral, Fijar gris y retrato disponible | Busca en ambas columnas. Confirma la posición en dos capturas y toca el retrato. |
-| VISTA PREVIA | Habilidades moradas y botón dorado | Comprueba el aro alrededor del retrato de Dyrroth. Si no lo distingue, lee el nombre sobre la vista previa. |
-| FIJAR | Vista previa confirmada y Fijar activo | Toca el botón y vuelve a observar la pantalla. Si aparece Desbloquear, espera. |
+| VISTA PREVIA | Panel de héroes o habilidades visibles | Busca el aro alrededor del retrato de Dyrroth o lee el nombre en el encabezado. |
+| FIJAR | Dyrroth en la vista previa y botón dorado | Mide la posición del botón y pulsa en el centro. |
+| VERIFICANDO | Android completó el gesto | Si transcurre un segundo y una captura nueva confirma a Dyrroth y Fijar dorado, vuelve a pulsar en la posición actual. |
+| FIJADO | Aparece Desbloquear | Espera la carga sin volver a tocar el botón. El paso a la carga o al combate también detiene los reintentos. |
 
 Cuando la lista cambia de orden, AION busca el retrato por su contraste y color.
 Si no lo encuentra, lee los nombres del panel y puede deslizar la lista.
-Si el retrato de Dyrroth está atenuado y sin aro, muestra **OCUPADO** y espera.
+Si el retrato de Dyrroth está atenuado y sin aro durante la elección inicial, muestra **OCUPADO** y espera.
 
 ## Controles
 
@@ -68,9 +70,9 @@ observados en el juego, no sólo de los callbacks de Android.
 - Comenzar Juego: (578, 575), centro fijo del botón dorado. Se valida la sala mediante tarjetas de invitación y fondo azul, el modo solicitado y el botón activo.
 - Ignorar botones sociales, Facebook y texto OCR fuera del botón. Si desaparece, esperar al emparejamiento. Conservar la detección prioritaria de Entrar.
 
-## Fijar y salida de base (0.48.0)
+## Fijar y salida de base
 
-- AION pulsa **Fijar** en (1340, 656) cuando confirma a Dyrroth en la vista previa y el botón está dorado.
+- La altura de **Fijar** puede cambiar. AION mide las dos franjas doradas a ambos lados del texto para encontrar el centro del botón. Si el panel de héroes es visible, puede hacerlo antes de que aparezcan las habilidades.
 - En base segura, el primer gesto utiliza el HUD de 384 px, mapa, vida y corredores, antes de inferencias opcionales. No se amplía la antigüedad máxima de la captura.
 
 ## Decisiones de AION 0.49.0

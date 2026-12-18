@@ -6,6 +6,35 @@ import static org.aion.mobile.MatchPolicy.*;
 /** Finds the three purple skill discs on the observed HUD; never emits a guessed tap.
  * The HUD is evidence for the configured hero, not a general image classifier. */
 final class DyrrothVision {
+    // Cyan strokes of the Dyrroth preview title, sampled at 384 px width.
+    // Each bit is one cell, starting at the left. Compare normalized contrast
+    // over the entire word, including spaces between the letter strokes.
+    private static final int[] TITLE={0x0a0007,0x3aeb99,0x2b29a9,0x2ba969,0x02c047,0x000020};
+    static boolean previewTitle(int[] px,int w,int h){
+        for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+            double total=0,squares=0,ink=0;
+            int n=0,letters=0;
+            for(int row=0;row<TITLE.length;row++)for(int col=0;col<22;col++){
+                int left=98+dx+col,top=6+dy+row;
+                int x0=Math.round(left*w/384f),x1=Math.round((left+1)*w/384f);
+                int y0=Math.round(top*h/173f),y1=Math.round((top+1)*h/173f);
+                if(x1<=x0||y1<=y0)continue;
+                double cyan=0;
+                for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+                    int p=px[y*w+x],g=p>>8&255;
+                    cyan+=Math.max(0,Math.min(g,p&255)-(p>>16&255))*Math.min(1,Math.max(0,(g-65)/45.0));
+                }
+                cyan/=(x1-x0)*(y1-y0);
+                total+=cyan;squares+=cyan*cyan;n++;
+                if((TITLE[row]&(1<<col))!=0){ink+=cyan;letters++;}
+            }
+            if(n<110)continue;
+            double energy=squares-total*total/n,mask=letters-letters*(double)letters/n;
+            if(energy>n*36&&ink-total*letters/n>.69*Math.sqrt(energy*mask))return true;
+        }
+        return false;
+    }
+
     // Normalized luminance and red-minus-blue contrasts in a 5x5 grid
     // inside the portrait. Omit the corner occupied by the role badge.
     // The selected face is dimmed, so match contrast before checking brightness.

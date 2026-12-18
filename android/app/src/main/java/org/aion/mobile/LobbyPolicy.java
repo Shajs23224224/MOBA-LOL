@@ -23,11 +23,11 @@ final class LobbyPolicy {
     private String note="Esperando menú",last="",candidate="";
     private Control candidateControl;private long candidateAt,lastAt=-10000,queuedAt=-100000;
     private boolean played,finished,heroTapped,filterTapped,lockWasVisible,modeVerified,dyrrothConfirmed;
-    private long heroAt,entrySentAt=-100000;
+    private long heroAt,entrySentAt=-100000,lockSentAt=-100000;
     private boolean enteredRequestedMode;
     private int rosterSwipes,startAttempts;
     static final String SEARCH_ROSTER="Buscar a Dyrroth en la lista";
-    private enum Phase { HOME, ROOM, QUEUE, DRAFT, LOCKED, LOADING, MATCH, RESULTS }
+    private enum Phase { HOME, ROOM, QUEUE, DRAFT, LOCK_PENDING, LOCKED, LOADING, MATCH, RESULTS }
     private Phase phase=Phase.HOME;
     LobbyPolicy(Mode mode,boolean repeat){this.mode=mode;this.repeat=repeat;}
     String status(){return mode.title+" · Dyrroth · "+note;}
@@ -206,7 +206,7 @@ final class LobbyPolicy {
         boolean map=has(c,"MAP_ALLY_STRUCTURE","MAP_ALLY_CORE")&&has(c,"MAP_ENEMY_STRUCTURE","MAP_ENEMY_CORE");
         boolean world=(stick||atk)&&map;
         // A loading/selection screen can look like combat to the HUD detector.
-        if(phase==Phase.DRAFT||phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.QUEUE||phase==Phase.RESULTS)
+        if(phase==Phase.DRAFT||lockPending()||phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.QUEUE||phase==Phase.RESULTS)
             return world&&player||phase!=Phase.QUEUE&&liveHud(c);
         return world||stick&&atk&&player||played&&!finished&&(stick||atk)&&(player||stick&&atk);
     }
@@ -222,9 +222,13 @@ final class LobbyPolicy {
         c.removeIf(x->x.label().matches("JOYSTICK|MOVEMENT JOYSTICK|MOVIMIENTO|ATTACK|ATACAR|ATAQUE BASICO|BASIC ATTACK"));
     }
     boolean dyrrothConfirmed(){return dyrrothConfirmed;}
+    boolean lockPending(){return phase==Phase.LOCK_PENDING;}
     boolean inPlay(){return played&&!finished;}
     void discardCandidate(){candidate="";candidateControl=null;}
-    void observeMatch(){startAttempts=0;phase=Phase.MATCH;played=true;finished=false;heroTapped=filterTapped=false;queuedAt=-100000;candidate="";note="En partida";}
+    void observeMatch(){
+        if(lockPending())dyrrothConfirmed=true;
+        startAttempts=0;phase=Phase.MATCH;played=true;finished=false;heroTapped=filterTapped=false;queuedAt=-100000;candidate="";note="En partida";
+    }
     private Move waitFor(String reason){note=reason;candidate="";return null;}
     private Move propose(String action,Control c,long now,int w){
         if(c==null)return waitFor("Botón no confirmado: "+action);
@@ -252,7 +256,11 @@ final class LobbyPolicy {
         if(m.name().equals("Aceptar partida")){startAttempts=0;phase=Phase.DRAFT;queuedAt=now;entrySentAt=now;heroTapped=filterTapped=dyrrothConfirmed=false;}
         if(m.name().equals("Seleccionar Dyrroth")){phase=Phase.DRAFT;heroTapped=true;heroAt=now;}
         if(m.name().equals("Filtrar combatientes"))filterTapped=true;
-        if(m.name().equals("Confirmar Dyrroth")){phase=Phase.LOCKED;dyrrothConfirmed=true;heroTapped=false;note="Dyrroth fijado · esperando preparación";}
+        // Android completed a stroke. The client must still acknowledge the pick.
+        if(m.name().equals("Confirmar Dyrroth")){
+            phase=Phase.LOCK_PENDING;lockSentAt=now;dyrrothConfirmed=false;
+            note="Fijar enviado · comprobando respuesta";
+        }
         if(m.name().equals("Volver al menú")){phase=Phase.RESULTS;played=false;finished=true;heroTapped=filterTapped=dyrrothConfirmed=false;}
     }
     private static Control region(List<Control> c,int w,int h,double l,double r,double t,double b,String... labels){
@@ -404,7 +412,7 @@ final class LobbyPolicy {
     static boolean draftNeedsText(List<Control> c,int w,int h){
         if(has(c,"HUD/ROSTER_PICK"))
             return !has(c,"HUD/DYRROTH_PORTRAIT","HUD/DYRROTH_RING","HUD/DYRROTH_DIM");
-        return !has(c,"HUD/DYRROTH_RING")&&!fixedDraftName(c,w,h);
+        return !has(c,"HUD/DYRROTH_RING","HUD/DYRROTH_TITLE")&&!fixedDraftName(c,w,h);
     }
     private Move scrollRoster(long now,int w,int h){
         if(rosterSwipes>=12)return waitFor("Esperando a Dyrroth en la lista de héroes");
@@ -414,16 +422,22 @@ final class LobbyPolicy {
         if(propose(SEARCH_ROSTER,origin,now,w)==null)return null;
         return new Move(SEARCH_ROSTER,origin,0,lowerRows?-.38f:.38f,420);
     }
+    private Move tapLock(Control lock,long now){
+        // Every retry is derived from a fresh gold button, even if it moved.
+        if(lockPending()&&now-lockSentAt<1000)return waitFor("Verificando Fijar");
+        note=lockPending()?"Reintentando Fijar":"Fijar Dyrroth";
+        return new Move("Confirmar Dyrroth",lock,0,0,lockPending()?150:110);
+    }
     private Move visualDraft(List<Control> c,long now,int w,int h){
         if(has(c,BAN)||loading(c)||result(c)||acceptance(c)||dismissControl(c,w,h)!=null
-            ||has(c,"DESBLOQUEAR","UNLOCK","HUD/FIXED_PROFILE")||phase==Phase.LOADING)
+            ||has(c,"DESBLOQUEAR","UNLOCK","HUD/FIXED_PROFILE")||phase==Phase.LOADING||phase==Phase.LOCKED)
             return waitFor("Esperando turno de selección");
         if(has(c,"DYRROTH BANEADO","DYRROTH BANNED","DYRROTH NO DISPONIBLE","DYRROTH UNAVAILABLE","HUD/DYRROTH_DIM"))
             return waitFor("Dyrroth no disponible");
         if(has(c,"HUD/ROSTER_PICK")){
             // A grey button never authorizes a lock, including during the
             // animation after a completed Android gesture.
-            if(phase==Phase.LOCKED||has(c,"HUD/PROFILE_LOCK","HUD/DYRROTH_RING")
+            if(lockPending()||has(c,"HUD/PROFILE_LOCK","HUD/DYRROTH_RING")
                 ||heroTapped&&now-heroAt<1500)return waitFor("Esperando vista previa de Dyrroth");
             phase=Phase.DRAFT;
             Control face=region(c,w,h,.80,.95,.10,.83,"HUD/DYRROTH_PORTRAIT");
@@ -438,9 +452,7 @@ final class LobbyPolicy {
         // Require the matching highlighted portrait or the separate title.
         Control lock=region(c,w,h,.80,.95,.88,.99,"HUD/PROFILE_LOCK");
         if(lock==null||draftNeedsText(c,w,h))return waitFor("Verificando héroe y Fijar");
-        if(last.equals("Confirmar Dyrroth / HUD/PROFILE_LOCK")&&now-lastAt<1000)return waitFor("Verificando héroe fijado");
-        note="Fijar Dyrroth";
-        return new Move("Confirmar Dyrroth",lock,0,0,90);
+        return tapLock(lock,now);
     }
     Move plan(List<Control> c,long now,int w,int h){
         Move candidate=planObserved(c,now,w,h);
@@ -450,6 +462,10 @@ final class LobbyPolicy {
     }
     private Move planObserved(List<Control> c,long now,int w,int h){
         if(mode==Mode.MANUAL)return waitFor("Solo partida actual · sin pulsar menús");
+        if(lockPending()&&has(c,"DESBLOQUEAR","UNLOCK")){
+            phase=Phase.LOCKED;dyrrothConfirmed=true;heroTapped=false;
+            return waitFor("Dyrroth fijado · esperando carga");
+        }
         if(has(c,"HUD/ENTRY_SCREEN")){
             if(has(c,BAN)||draft(c)||loading(c)||result(c))return waitFor("Verificando cambio de pantalla");
             if(dismissControl(c,w,h)!=null)return waitFor("Aviso sobre confirmación");
@@ -532,7 +548,10 @@ final class LobbyPolicy {
             return waitFor("Resultados · esperando Continuar");
         }
         if(finished&&(isHome||room||isSelector)){finished=played=false;phase=isHome?Phase.HOME:Phase.ROOM;queuedAt=-100000;}
-        if(isLoad){phase=Phase.LOADING;played=false;return waitFor("Cargando partida · sin gestos");}
+        if(isLoad){
+            if(lockPending())dyrrothConfirmed=true;
+            phase=Phase.LOADING;played=false;return waitFor("Cargando partida · sin gestos");
+        }
         if(played&&!strongMenu(c))return waitFor("Esperando HUD de partida");
         if(played&&strongMenu(c))played=false;
         Control accept=unique(c,w,h,ACCEPT_MATCH);
@@ -549,25 +568,28 @@ final class LobbyPolicy {
         boolean draft=isDraft||lock!=null;
         if(draft&&lock==null)lock=unique(c,w,h,"CONFIRMAR","CONFIRM");
         if(draft){
-            if(phase==Phase.LOCKED||phase==Phase.LOADING){
-                boolean retry=phase==Phase.LOCKED&&now-lastAt>1800&&lock!=null&&lock.label().equals("FIJAR")
-                    &&gold(c,w,h,.73,.99,.80,.99)!=null&&region(c,w,h,.15,.65,0,.24,"DYRROTH")!=null;
-                if(retry)return propose("Confirmar Dyrroth",lock,now,w);
+            if(phase==Phase.LOCKED||phase==Phase.LOADING)
                 return waitFor("Héroe fijado · esperando cuenta regresiva y carga");
-            }
-            phase=Phase.DRAFT;
+            if(!lockPending())phase=Phase.DRAFT;
             if(has(c,"DYRROTH BANEADO","DYRROTH BANNED","DYRROTH NO DISPONIBLE","DYRROTH UNAVAILABLE"))return waitFor("Dyrroth no disponible");
             Control explicit=unique(c,w,h,"SELECTED/DYRROTH","DYRROTH SELECCIONADO","DYRROTH SELECTED","SELECTED DYRROTH","HEROE SELECCIONADO: DYRROTH");
             Control preview=region(c,w,h,.15,.65,0,.24,"DYRROTH");
             Control roster=region(c,w,h,.73,.99,.10,.85,"DYRROTH");
-            boolean previewConfirmed=explicit!=null||preview!=null&&(roster!=null||heroTapped||has(c,"DESBLOQUEAR","UNLOCK"));
+            boolean previewConfirmed=explicit!=null||preview!=null&&(roster!=null||heroTapped||lockPending()||has(c,"DESBLOQUEAR","UNLOCK"));
             if(has(c,"DESBLOQUEAR","UNLOCK")){
                 phase=Phase.LOCKED;if(previewConfirmed)dyrrothConfirmed=true;
                 return waitFor("Héroe fijado · esperando cuenta regresiva y carga");
             }
-            Control enabled=gold(c,w,h,.73,.99,.80,.99);
-            if(lock==null&&previewConfirmed)lock=enabled;
-            // The literal Fijar button is grey before selection; only lock a verified preview.
+            Control enabled=gold(c,w,h,.80,.95,.88,.99);
+            // OCR can still read Fijar on a disabled grey bar. Cross-check
+            // the caption against the active button before using its centre.
+            if(lock!=null&&lock.label().equals("FIJAR")&&previewConfirmed){
+                if(enabled==null||Math.abs(enabled.x()-lock.x())>w*.055||Math.abs(enabled.y()-lock.y())>h*.045)
+                    return waitFor("Esperando Fijar dorado");
+                if(lockPending())return tapLock(enabled,now);
+                return propose("Confirmar Dyrroth",enabled,now,w);
+            }
+            if(lockPending())return waitFor("Verificando Fijar");
             if(lock!=null&&previewConfirmed)return propose("Confirmar Dyrroth",lock,now,w);
             // Preserve older client evidence where distinct occurrences are not positioned like this UI.
             Control hero=unique(c,w,h,"DYRROTH");
@@ -578,7 +600,7 @@ final class LobbyPolicy {
             }
             if(lock!=null&&alternate)return propose("Confirmar Dyrroth",lock,now,w);
             if(heroTapped&&now-heroAt<2800)return waitFor("Esperando confirmación de Dyrroth");
-            if(explicit!=null){phase=Phase.LOCKED;dyrrothConfirmed=true;return waitFor("Dyrroth seleccionado · esperando inicio");}
+            if(previewConfirmed)return waitFor("Dyrroth seleccionado · esperando Fijar dorado");
             if(roster!=null)hero=first(region(c,w,h,.73,.99,.05,.80,"HUD/DYRROTH_PORTRAIT"),roster);
             if(hero!=null){
                 lockWasVisible=lock!=null;
@@ -614,7 +636,7 @@ final class LobbyPolicy {
             return propose("Elegir "+mode.title,chosen,now,w);
         }
         if(isHome){phase=Phase.HOME;queuedAt=-100000;}
-        else if((phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.DRAFT)&&!room)return waitFor("Preparación/carga · esperando HUD real");
+        else if((lockPending()||phase==Phase.LOCKED||phase==Phase.LOADING||phase==Phase.DRAFT)&&!room)return waitFor("Preparación/carga · esperando HUD real");
         if(has(c,QUEUE)||phase==Phase.QUEUE&&now-queuedAt<12000)return waitFor("Esperando emparejamiento");
         int modes=0;Mode visible=null;for(Mode m:Mode.values())if(has(c,m.labels)||room&&m==Mode.RANKED&&words(c,"CLASIFICATORIA FLEXIBLE")){modes++;visible=m;}
         Control desired=unique(c,w,h,mode.labels),start=unique(c,w,h,START);

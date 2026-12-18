@@ -501,6 +501,10 @@ public class AgentService extends AccessibilityService {
             motorReason="Fase "+menuPhase;
             MatchPolicy.Move entry=lobby.plan(controls,now,width,displayHeight);
             if(entry!=null){actLobby(entry);return;}
+            if(MatchPolicy.get(controls,"HUD/DRAFT_SCREEN")!=null){
+                if(lobby.lockPending())motorReason="Fase VERIFICANDO";
+                else if(lobby.dyrrothConfirmed())motorReason="Fase FIJADO";
+            }
             report(lobby.status());later(120);return;
         }
         if(motorReason.startsWith("Fase "))motorReason="Esperando HUD";
@@ -607,7 +611,9 @@ public class AgentService extends AccessibilityService {
             int height=frameHeight>0?frameHeight:getResources().getDisplayMetrics().heightPixels;
             MatchPolicy.Move menu=lobby.plan(controls,now,width,height);
             if(menu!=null){actLobby(menu);return;}
-            motorReason="Fuera de partida · "+lobby.status();report(lobby.status()+" · HUD "+(state.player()==null?"sin héroe":"héroe detectado")+" · minimapa "+(state.map()==null?"sin posición":"visible"));later(120);return;
+            motorReason=lobby.lockPending()?"Fase VERIFICANDO":
+                lobby.dyrrothConfirmed()&&MatchPolicy.get(controls,"DESBLOQUEAR","UNLOCK")!=null?"Fase FIJADO":"Fuera de partida · "+lobby.status();
+            report(lobby.status()+" · HUD "+(state.player()==null?"sin héroe":"héroe detectado")+" · minimapa "+(state.map()==null?"sin posición":"visible"));later(120);return;
         }
         if(now<recallWatchUntil&&state.enemy()==null&&!learner.tactics.threatened(now)
                 &&!learner.dodge.urgent()&&!learner.towers.dangerous()&&(health==null||health.barWidth()<60)){

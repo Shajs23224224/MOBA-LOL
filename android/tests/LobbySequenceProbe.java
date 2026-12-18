@@ -107,10 +107,27 @@ final class LobbySequenceProbe {
         var lock=p.plan(selected,8900,W,H);
         check(lock!=null&&lock.name().equals("Confirmar Dyrroth")&&TouchGeometry.lobbyAllowed(lock,W,H,false),"gold lock");
         p.completed(lock,8990);
+        check(p.lockPending()&&!p.dyrrothConfirmed(),"Android completion is not game acknowledgement");
         wait(p,selected,9050,"no instant repeat");
-        check(p.plan(selected,10100,W,H)!=null,"retry if gold remains visible");
+        var moved=list(screen,new Control("HUD/PROFILE_LOCK",1340,639),new Control("HUD/DYRROTH_TITLE",435,33));
+        check(!LobbyPolicy.draftNeedsText(moved,W,H),"title independently confirms the selected hero");
+        Move retry=p.plan(moved,10100,W,H);
+        check(retry!=null&&retry.control().y()==639&&retry.duration()>lock.duration(),"fresh retry uses current gold centre");
+        p.completed(retry,10250);
         var unlocked=new ArrayList<>(selected);unlocked.add(c("Desbloquear",1340,656));
         wait(p,unlocked,11200,"never undo lock");
+        check(!p.lockPending()&&p.dyrrothConfirmed(),"Desbloquear confirms the pick");
+        wait(p,selected,13000,"ignore late gold after acknowledged lock");
+        var noGold=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+        var text=list(c("Dyrroth",435,33),c("Dyrroth",1284,343),c("Fijar",1340,640),c("Apariencias",1406,28));
+        wait(noGold,text,1000,"OCR Fijar on grey control");
+        text.add(gold(1340,640));
+        step(noGold,text,2000,"Confirmar Dyrroth");
+        wait(noGold,list(screen,roster,ring,c("Fijar",1340,640)),3600,"no retry on grey");
+        wait(noGold,wrong,4500,"no retry with a different hero preview");
+        check(noGold.lockPending()&&!noGold.dyrrothConfirmed(),"unconfirmed gesture remains pending");
+        wait(noGold,list(c("Cargando partida",700,540)),5600,"wait for match");
+        check(!noGold.lockPending()&&noGold.dyrrothConfirmed(),"loading after lock closes retry window");
         var missing=list(screen,roster);
         check(LobbyPolicy.draftNeedsText(missing,W,H),"local roster OCR fallback");
         var scroll=new LobbyPolicy(LobbyPolicy.Mode.CLASSIC,true);
@@ -120,7 +137,32 @@ final class LobbySequenceProbe {
         check(step(scroll,list(screen,roster,next),2600,"Seleccionar Dyrroth").control()==next,"track shifted row");
         System.out.println("Draft: visible portrait, delayed selection, dim, ban, other preview, ring, lock, unlock and scroll OK");
     }
+    private static void movingLock(){
+        int[] px=new int[W*H];
+        for(int cy:new int[]{620,639,656,666}){
+            Arrays.fill(px,0xff101932);
+            paint(px,1225,34,113,14,0xff49accf);
+            paint(px,1199,331,9,20,0xffa9dbfc);
+            paint(px,1227,cy-21,227,43,0xffffd360);
+            paint(px,1320,cy-7,40,14,0xff553216);
+            var controls=LobbyVision.fixedControls(px,W,H,W,H);
+            var center=get(controls,"HUD/PROFILE_LOCK");
+            check(center!=null&&Math.abs(center.y()-cy)<=2,"measure moving Fijar independently of skills at "+cy);
+            var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);
+            wait(p,controls,1000,"gold alone is not enough");
+            var named=new ArrayList<>(controls);
+            named.add(c("Dyrroth",435,33));
+            var m=p.plan(named,1600,W,H);
+            check(m!=null&&m.control()==center&&TouchGeometry.lobbyAllowed(m,W,H,false),"tap measured button");
+            paint(px,1274,cy-9,132,18,0xff553216);
+            check(get(LobbyVision.fixedControls(px,W,H,W,H),"HUD/PROFILE_LOCK")==null,"reject wide caption");
+            paint(px,1227,cy-21,227,43,0xff939596);
+            check(get(LobbyVision.fixedControls(px,W,H,W,H),"HUD/PROFILE_LOCK")==null,"never fire on grey");
+        }
+        System.out.println("Fijar: measured centres, missing skills, grey and wider captions OK");
+    }
     public static void main(String[] args)throws Exception{
+        movingLock();
         int pw=768,ph=346;int[] promo=new int[pw*ph];Arrays.fill(promo,0xff10151d);
         for(int y=53;y<280;y++)for(int x=180;x<588;x++)promo[y*pw+x]=0xffc49a42;
         for(int k=-7;k<=7;k++){promo[(42+k)*pw+650+k]=0xffeffaff;promo[(42+k)*pw+650-k]=0xffeffaff;}
@@ -178,7 +220,8 @@ final class LobbySequenceProbe {
         check(!LobbyPolicy.fixedDraftName(draftProfile,1536,691),"roster name alone not selected");
         draftProfile.add(c("Dyrroth",451,32));
         Move lockNow=pick.plan(draftProfile,1500,1536,691);
-        check(lockNow!=null&&lockNow.name().equals("Confirmar Dyrroth")&&lockNow.control().x()==1340&&lockNow.control().y()==656,"instant Fijar");
+        check(lockNow!=null&&lockNow.name().equals("Confirmar Dyrroth")&&lockNow.control().x()==1340
+            &&Math.abs(lockNow.control().y()-656)<=2,"instant Fijar within half a scaled pixel");
         pick.completed(lockNow,1590);check(pick.plan(draftProfile,1800,1536,691)==null,"Fijar cooldown");
         check(new LobbyPolicy(LobbyPolicy.Mode.MANUAL,true).plan(draftProfile,1500,1536,691)==null,"manual draft not locked");
         var p=new LobbyPolicy(LobbyPolicy.Mode.RANKED,true);

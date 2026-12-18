@@ -365,14 +365,37 @@ final class LobbyVision {
         int r=p>>16&255,g=p>>8&255,b=p&255;
         return g>105&&g<186&&Math.max(r,Math.max(g,b))-Math.min(r,Math.min(g,b))<28;
     }
+    // Locate both gold flanks on the same rows. Fijar can be higher in
+    // the roster than in the full preview, and its text interrupts the fill.
+    private static int lockCenter(int[] px,int w,int h){
+        int left=Math.round(w*1248f/1536),right=Math.round(w*1378f/1536);
+        int span=Math.round(w*54f/1536),start=0,length=0,run=0;
+        for(int y=(int)(h*.865);y<h;y++){
+            int a=0,b=0;
+            for(int i=0;i<span;i++){
+                if(gold(px[y*w+left+i]))a++;
+                if(gold(px[y*w+right+i]))b++;
+            }
+            run=Math.min(a,b)>=span*.60?run+1:0;
+            if(run>length){length=run;start=y+1-run;}
+        }
+        if(length<h*.034||length>h*.096)return -1;
+        int center=Math.round((start+length*.5f)*691/h);
+        if(center<610||center>678)return -1;
+        // A longer caption such as Desbloquear must never toggle the pick.
+        if(fraction(px,w,h,1275,center-9,1307,center+9,p->light(p)<140)>.13
+            ||fraction(px,w,h,1373,center-9,1405,center+9,p->light(p)<140)>.13)return -1;
+        return center;
+    }
     // Before a pick, the hero tab and roster are already visible, but
     // there are no skill discs and the disabled Fijar bar sits higher.
     static List<Control> fixedDraftControls(int[] px,int w,int h,int sw,int sh){
         if(w<200||h<90||px.length!=w*h)return List.of();
         boolean grey=fraction(px,w,h,1229,625,1450,654,LobbyVision::greyLock)>.78;
-        if(grey&&fraction(px,w,h,1225,34,1338,48,p->(p>>8&255)>(p>>16&255)+36&&(p&255)>118)>.34
-            &&fraction(px,w,h,1194,328,1215,354,p->light(p)>125)>.055
-            &&fraction(px,w,h,1222,65,1471,600,p->light(p)<96)>.59){
+        boolean tab=fraction(px,w,h,1225,34,1338,48,p->(p>>8&255)>(p>>16&255)+36&&(p&255)>118)>.34;
+        boolean panel=tab&&fraction(px,w,h,1194,328,1215,354,p->light(p)>125)>.055
+            &&fraction(px,w,h,1222,65,1471,600,p->light(p)<96)>.59;
+        if(grey&&panel){
             var out=new ArrayList<Control>();
             out.add(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2));
             out.add(new Control("HUD/ROSTER_PICK",Math.round(sw*1284f/1536),Math.round(sh*341f/691)));
@@ -380,10 +403,12 @@ final class LobbyVision {
             if(face!=null)out.add(face);
             return out;
         }
-        // The preview has four purple discs, a dark roster and active gold Fijar.
-        // Confirm the portrait's own selection ring or read the header separately.
+        int center=lockCenter(px,w,h);
+        if(center<0)return List.of();
+        // The roster can become interactive before the skills finish appearing.
+        // Keep the older full-preview layout as a separate way to locate it.
         int discs=0;
-        for(double cy:new double[]{.44,.555,.672,.789}){
+        if(!panel)for(double cy:new double[]{.44,.555,.672,.789}){
             int count=0,total=0;
             for(int y=(int)(h*(cy-.018));y<h*(cy+.018);y++)
                 for(int x=(int)(w*.21);x<w*.23;x++){
@@ -392,18 +417,15 @@ final class LobbyVision {
                 }
             if(total>0&&count>=total*.52)discs++;
         }
-        if(discs<3||palette(px,w,h,.80,.87,.015,.06,false)<.18)return List.of();
-        int n=0,goldCount=0,dark=0,roster=0;
-        for(int y=(int)(h*.925);y<h*.975;y++)
-            for(int x=(int)(w*.81);x<w*.935;x++){if(gold(px[y*w+x]))goldCount++;n++;}
-        for(int y=(int)(h*.10);y<h*.84;y+=2)
-            for(int x=(int)(w*.79);x<w*.99;x+=2){if(light(px[y*w+x])<100)dark++;roster++;}
-        if(n==0||goldCount<n*.75||roster==0||dark<roster*.65)return List.of();
+        if(!panel&&(discs<3||palette(px,w,h,.80,.87,.015,.06,false)<.18
+            ||fraction(px,w,h,1214,69,1520,580,p->light(p)<100)<.65))return List.of();
         var out=new ArrayList<Control>();
         out.add(new Control("HUD/DRAFT_SCREEN",sw/2,sh/2));
-        out.add(new Control("HUD/PROFILE_LOCK",Math.round(sw*1340f/1536),Math.round(sh*656f/691),100));
+        out.add(new Control("HUD/PROFILE_LOCK",Math.round(sw*1340f/1536),Math.round(sh*center/691f),100));
         Control face=DyrrothVision.rosterFace(px,w,h,sw,sh);
         if(face!=null&&face.label().equals("HUD/DYRROTH_RING"))out.add(face);
+        else if(face!=null&&face.label().equals("HUD/DYRROTH_DIM")&&DyrrothVision.previewTitle(px,w,h))
+            out.add(new Control("HUD/DYRROTH_TITLE",Math.round(sw*435f/1536),Math.round(sh*33f/691)));
         return out;
     }
     static List<Control> fixedControls(int[] px,int w,int h,int sw,int sh){
